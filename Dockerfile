@@ -90,6 +90,9 @@ WORKDIR /app
 
 COPY . .
 
+# Install the acrqa console entry point. Runtime dependencies are in /opt/venv.
+RUN pip install --no-cache-dir --no-deps .
+
 # Copy pre-built dashboard from node-builder stage
 COPY --from=node-builder /build/FRONTEND/static/dashboard /app/FRONTEND/static/dashboard
 

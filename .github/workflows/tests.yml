@@ -80,6 +80,11 @@ jobs:
             -m "not slow and not exploit and not smoke" \
             --junitxml=test-results.xml 2>&1
 
+      - name: Audit evaluation and README claims
+        run: |
+          python scripts/build_readme_tables.py --check
+          python scripts/audit_eval_numbers.py --coverage-report coverage.xml
+
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@a99c28d3f0da835de33ff2feb2e15691c7b9641f # v7
         if: always()
