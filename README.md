@@ -196,7 +196,9 @@ default — the headline numbers above are pure-deterministic).
 [Pre-registered CVE results](docs/evaluation/CVE_RECALL.md) · ECDSA-P256 signed attestations ·
 Verified Remediation
 
-The test count describes Python test collection. The coverage job excludes end-to-end tests,
+[Verified CI run](https://github.com/ahmed-145/ACR-QA/actions/runs/48161578481) — 3,149 collected = 3,058 passed + 11 skipped + 80 deselected by the `slow`, `exploit`, and `smoke` filters.
+
+The coverage job excludes end-to-end tests,
 tests marked slow, exploit, or smoke, and source under `samples/local-scan/`. PR Code Review
 scans supported files changed in the PR and skips the standalone demo fixture.
 
