@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "acrqa"
 version = "5.0.0rc2"
-description = "AI-powered code review with RAG-grounded explanations, 10 static analysers, and ECDSA-signed provenance"
+description = "Deterministic static security analysis with ECDSA-signed scan attestations"
 readme = "README.md"
 license = { text = "AGPL-3.0-or-later" }
 authors = [{ name = "Ahmed Mahmoud Abbas", email = "ahmedabbass871@gmail.com" }]
@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
     "Topic :: Software Development :: Testing",
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.30.6",

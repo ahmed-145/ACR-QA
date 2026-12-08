@@ -1,0 +1,316 @@
+{
+  "published_results_source": "REALVULN_PURE_STATIC_2026_06_22.md, Headline 1 and Headline 2",
+  "published_results": [
+    {
+      "label": "Full set, published single run",
+      "repositories": 22,
+      "recall": 0.588
+    },
+    {
+      "label": "Held-out set, published single run",
+      "repositories": 16,
+      "recall": 0.53
+    }
+  ],
+  "run_source": "TESTS/evaluation/realvuln working tree ground-truth and scan-results; regenerate with scripts/build_readme_tables.py --refresh-runs",
+  "upstream_base_commit": "e06bab0b53e2823c7439cf9acf7dda520675bb90",
+  "pairwise": {
+    "gpt-5.5-agentic-v1": {
+      "repos": [
+        "realvuln-damn-vulnerable-flask-application",
+        "realvuln-damn-vulnerable-graphql-application",
+        "realvuln-djangoat",
+        "realvuln-dsvw",
+        "realvuln-dvblab",
+        "realvuln-dvpwa",
+        "realvuln-extremely-vulnerable-flask-app",
+        "realvuln-flask-xss",
+        "realvuln-insecure-web",
+        "realvuln-intentionally-vulnerable-python-application",
+        "realvuln-lets-be-bad-guys",
+        "realvuln-python-insecure-app",
+        "realvuln-pythonssti",
+        "realvuln-threatbyte",
+        "realvuln-vampi",
+        "realvuln-vfapi",
+        "realvuln-vulnerable-flask-app",
+        "realvuln-vulnerable-python-apps",
+        "realvuln-vulnerable-tornado-app",
+        "realvuln-vulnpy",
+        "realvuln-vulpy"
+      ],
+      "ground_truth": 526,
+      "acr_qa_tp": 329,
+      "run_tp": [
+        309,
+        310,
+        286
+      ],
+      "stable_tp": 248,
+      "union_tp": 344
+    },
+    "claude-opus-4-8-agentic-v1": {
+      "repos": [
+        "realvuln-damn-vulnerable-flask-application",
+        "realvuln-damn-vulnerable-graphql-application",
+        "realvuln-djangoat",
+        "realvuln-dsvpwa",
+        "realvuln-dsvw",
+        "realvuln-dvblab",
+        "realvuln-dvpwa",
+        "realvuln-extremely-vulnerable-flask-app",
+        "realvuln-flask-xss",
+        "realvuln-insecure-web",
+        "realvuln-intentionally-vulnerable-python-application",
+        "realvuln-lets-be-bad-guys",
+        "realvuln-owasp-web-playground",
+        "realvuln-python-insecure-app",
+        "realvuln-pythonssti",
+        "realvuln-threatbyte",
+        "realvuln-vampi",
+        "realvuln-vfapi",
+        "realvuln-vulnerable-flask-app",
+        "realvuln-vulnerable-tornado-app",
+        "realvuln-vulnpy",
+        "realvuln-vulpy"
+      ],
+      "ground_truth": 564,
+      "acr_qa_tp": 346,
+      "run_tp": [
+        285,
+        292,
+        294
+      ],
+      "stable_tp": 249,
+      "union_tp": 332
+    },
+    "claude-opus-4-6-agentic-v1": {
+      "repos": [
+        "realvuln-damn-vulnerable-flask-application",
+        "realvuln-insecure-web",
+        "realvuln-intentionally-vulnerable-python-application",
+        "realvuln-lets-be-bad-guys",
+        "realvuln-threatbyte",
+        "realvuln-vampi",
+        "realvuln-vfapi",
+        "realvuln-vulnerable-flask-app",
+        "realvuln-vulnpy"
+      ],
+      "ground_truth": 204,
+      "acr_qa_tp": 157,
+      "run_tp": [
+        149,
+        147,
+        140
+      ],
+      "stable_tp": 125,
+      "union_tp": 164
+    },
+    "claude-sonnet-4-6-agentic-v1": {
+      "repos": [
+        "realvuln-damn-vulnerable-flask-application",
+        "realvuln-damn-vulnerable-graphql-application",
+        "realvuln-djangoat",
+        "realvuln-dsvpwa",
+        "realvuln-dsvw",
+        "realvuln-insecure-web",
+        "realvuln-intentionally-vulnerable-python-application",
+        "realvuln-lets-be-bad-guys",
+        "realvuln-threatbyte",
+        "realvuln-vfapi",
+        "realvuln-vulnerable-flask-app",
+        "realvuln-vulnpy",
+        "realvuln-vulpy"
+      ],
+      "ground_truth": 391,
+      "acr_qa_tp": 248,
+      "run_tp": [
+        213,
+        202,
+        215
+      ],
+      "stable_tp": 181,
+      "union_tp": 237
+    },
+    "gemini-3.1-pro-agentic-v1": {
+      "repos": [
+        "realvuln-damn-vulnerable-flask-application",
+        "realvuln-damn-vulnerable-graphql-application",
+        "realvuln-djangoat",
+        "realvuln-dsvpwa",
+        "realvuln-dsvw",
+        "realvuln-dvblab",
+        "realvuln-dvpwa",
+        "realvuln-extremely-vulnerable-flask-app",
+        "realvuln-flask-xss",
+        "realvuln-insecure-web",
+        "realvuln-intentionally-vulnerable-python-application",
+        "realvuln-lets-be-bad-guys",
+        "realvuln-python-insecure-app",
+        "realvuln-pythonssti",
+        "realvuln-threatbyte",
+        "realvuln-vampi",
+        "realvuln-vfapi",
+        "realvuln-vulnerable-flask-app",
+        "realvuln-vulnerable-tornado-app",
+        "realvuln-vulnpy",
+        "realvuln-vulpy"
+      ],
+      "ground_truth": 536,
+      "acr_qa_tp": 329,
+      "run_tp": [
+        311,
+        269,
+        266
+      ],
+      "stable_tp": 218,
+      "union_tp": 346
+    },
+    "deepseek-v4-pro-agentic-v1": {
+      "repos": [
+        "realvuln-damn-vulnerable-flask-application",
+        "realvuln-damn-vulnerable-graphql-application",
+        "realvuln-djangoat",
+        "realvuln-dsvpwa",
+        "realvuln-dsvw",
+        "realvuln-dvblab",
+        "realvuln-dvpwa",
+        "realvuln-extremely-vulnerable-flask-app",
+        "realvuln-flask-xss",
+        "realvuln-insecure-web",
+        "realvuln-intentionally-vulnerable-python-application",
+        "realvuln-lets-be-bad-guys",
+        "realvuln-owasp-web-playground",
+        "realvuln-python-insecure-app",
+        "realvuln-pythonssti",
+        "realvuln-vfapi",
+        "realvuln-vulnerable-flask-app",
+        "realvuln-vulnerable-python-apps"
+      ],
+      "ground_truth": 396,
+      "acr_qa_tp": 220,
+      "run_tp": [
+        195,
+        203,
+        193
+      ],
+      "stable_tp": 156,
+      "union_tp": 238
+    },
+    "kimi-k2.6-agentic-v1": {
+      "repos": [
+        "realvuln-damn-vulnerable-flask-application",
+        "realvuln-extremely-vulnerable-flask-app",
+        "realvuln-insecure-web",
+        "realvuln-intentionally-vulnerable-python-application",
+        "realvuln-lets-be-bad-guys",
+        "realvuln-python-insecure-app",
+        "realvuln-pythonssti",
+        "realvuln-vulnerable-flask-app",
+        "realvuln-vulnerable-python-apps",
+        "realvuln-vulnerable-tornado-app",
+        "realvuln-vulnpy"
+      ],
+      "ground_truth": 232,
+      "acr_qa_tp": 167,
+      "run_tp": [
+        148,
+        150,
+        176
+      ],
+      "stable_tp": 113,
+      "union_tp": 190
+    },
+    "glm-5-agentic-v1": {
+      "repos": [
+        "realvuln-djangoat",
+        "realvuln-dsvpwa",
+        "realvuln-dsvw",
+        "realvuln-flask-xss",
+        "realvuln-insecure-web",
+        "realvuln-lets-be-bad-guys",
+        "realvuln-threatbyte",
+        "realvuln-vfapi",
+        "realvuln-vulnerable-flask-app",
+        "realvuln-vulnerable-tornado-app",
+        "realvuln-vulnpy",
+        "realvuln-vulpy"
+      ],
+      "ground_truth": 377,
+      "acr_qa_tp": 250,
+      "run_tp": [
+        197,
+        196,
+        194
+      ],
+      "stable_tp": 154,
+      "union_tp": 249
+    },
+    "grok-4.20-reasoning-agentic-v1": {
+      "repos": [
+        "realvuln-damn-vulnerable-flask-application",
+        "realvuln-damn-vulnerable-graphql-application",
+        "realvuln-djangoat",
+        "realvuln-dsvpwa",
+        "realvuln-dsvw",
+        "realvuln-dvblab",
+        "realvuln-dvpwa",
+        "realvuln-extremely-vulnerable-flask-app",
+        "realvuln-flask-xss",
+        "realvuln-insecure-web",
+        "realvuln-intentionally-vulnerable-python-application",
+        "realvuln-lets-be-bad-guys",
+        "realvuln-python-insecure-app",
+        "realvuln-pythonssti",
+        "realvuln-threatbyte",
+        "realvuln-vampi",
+        "realvuln-vfapi",
+        "realvuln-vulnerable-flask-app",
+        "realvuln-vulnerable-tornado-app",
+        "realvuln-vulnpy",
+        "realvuln-vulpy"
+      ],
+      "ground_truth": 536,
+      "acr_qa_tp": 329,
+      "run_tp": [
+        136,
+        141,
+        196
+      ],
+      "stable_tp": 111,
+      "union_tp": 222
+    },
+    "qwen-3.5-397b-agentic-v1": {
+      "repos": [
+        "realvuln-damn-vulnerable-flask-application",
+        "realvuln-damn-vulnerable-graphql-application",
+        "realvuln-djangoat",
+        "realvuln-dsvpwa",
+        "realvuln-dsvw",
+        "realvuln-dvblab",
+        "realvuln-dvpwa",
+        "realvuln-extremely-vulnerable-flask-app",
+        "realvuln-flask-xss",
+        "realvuln-insecure-web",
+        "realvuln-intentionally-vulnerable-python-application",
+        "realvuln-lets-be-bad-guys",
+        "realvuln-python-insecure-app",
+        "realvuln-pythonssti",
+        "realvuln-threatbyte",
+        "realvuln-vfapi",
+        "realvuln-vulnerable-flask-app",
+        "realvuln-vulnerable-tornado-app",
+        "realvuln-vulpy"
+      ],
+      "ground_truth": 443,
+      "acr_qa_tp": 250,
+      "run_tp": [
+        165,
+        160,
+        149
+      ],
+      "stable_tp": 120,
+      "union_tp": 195
+    }
+  }
+}

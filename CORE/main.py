@@ -81,11 +81,11 @@ def _apply_acrqa_mode() -> None:
 
 
 class AnalysisPipeline:
-    def __init__(self, target_dir="samples/realistic-issues", files=None):
+    def __init__(self, target_dir="samples/realistic-issues", files=None, *, standalone=False):
         _apply_acrqa_mode()
         self.target_dir = target_dir
-        self.db = Database()
-        if not self.db.available():
+        self.db = NullDatabase() if standalone else Database()
+        if not standalone and not self.db.available():
             logger.warning(
                 "⚠️  PostgreSQL unavailable — running standalone (results not persisted). "
                 "Start the DB to enable history, triage memory, and the dashboard."
@@ -314,19 +314,20 @@ class AnalysisPipeline:
 
         # Proof-of-Exploit: Docker-based DAST verification — capped to the top HIGH findings since each
         # spins a sandbox. enrich_set is severity-sorted, so the slice is the highest-priority findings.
-        try:
-            from CORE.engines.exploit_verifier import ExploitVerifier
+        if _EXPLOIT_CAP > 0:
+            try:
+                from CORE.engines.exploit_verifier import ExploitVerifier
 
-            exploit_set, exploit_rest = enrich_set[:_EXPLOIT_CAP], enrich_set[_EXPLOIT_CAP:]
-            exploit_set = ExploitVerifier().enrich_findings(
-                exploit_set, str(self.target_dir), db=self.db, target_repo=self.repo_name
-            )
-            enrich_set = exploit_set + exploit_rest
-            verified = sum(1 for f in enrich_set if f.get("exploit_tier") == "verified-exploitable")
-            if verified:
-                logger.info(f"      - Exploit Verifier: {verified} finding(s) confirmed exploitable via Docker PoC")
-        except Exception as _ev_err:
-            logger.warning(f"Exploit verification skipped: {_ev_err}")
+                exploit_set, exploit_rest = enrich_set[:_EXPLOIT_CAP], enrich_set[_EXPLOIT_CAP:]
+                exploit_set = ExploitVerifier().enrich_findings(
+                    exploit_set, str(self.target_dir), db=self.db, target_repo=self.repo_name
+                )
+                enrich_set = exploit_set + exploit_rest
+                verified = sum(1 for f in enrich_set if f.get("exploit_tier") == "verified-exploitable")
+                if verified:
+                    logger.info(f"      - Exploit Verifier: {verified} finding(s) confirmed exploitable via Docker PoC")
+            except Exception as _ev_err:
+                logger.warning(f"Exploit verification skipped: {_ev_err}")
 
         findings = enrich_set + enrich_rest
 
@@ -599,6 +600,7 @@ class AnalysisPipeline:
             scan_summary = {
                 "repo_name": str(self.target_dir),
                 "total_findings": len(findings),
+                "findings": _json.loads(_json.dumps(findings, default=str)),
                 "high_count": sum(1 for f in findings if f.get("canonical_severity") == "high"),
                 "medium_count": sum(1 for f in findings if f.get("canonical_severity") == "medium"),
                 "low_count": sum(1 for f in findings if f.get("canonical_severity") == "low"),
@@ -1175,6 +1177,7 @@ class AnalysisPipeline:
             scan_summary = {
                 "repo_name": str(self.target_dir),
                 "total_findings": len(findings),
+                "findings": _json.loads(_json.dumps(findings, default=str)),
                 "high_count": sum(1 for f in findings if f.get("canonical_severity") == "high"),
                 "medium_count": sum(1 for f in findings if f.get("canonical_severity") == "medium"),
                 "low_count": sum(1 for f in findings if f.get("canonical_severity") == "low"),
@@ -1311,6 +1314,7 @@ def main():
     )
     parser.add_argument("--target-dir", default="samples/realistic-issues", help="Directory to analyze")
     parser.add_argument("--repo-name", default="local", help="Repository name")
+    parser.add_argument("--standalone", action="store_true", help="Run without PostgreSQL persistence")
     parser.add_argument("--pr-number", type=int, help="Pull request number")
     parser.add_argument("--limit", type=int, default=None, help="Limit explanations (for speed)")
     parser.add_argument(
@@ -1471,7 +1475,7 @@ def main():
         else:
             logger.info("📝 No changed Python files found. Running full analysis.")
 
-    pipeline = AnalysisPipeline(target_dir=args.target_dir, files=files)
+    pipeline = AnalysisPipeline(target_dir=args.target_dir, files=files, standalone=args.standalone)
 
     # --lang: Route to JS adapter when JS/TS project is detected or specified
     language = args.language
