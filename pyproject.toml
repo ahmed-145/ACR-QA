@@ -162,6 +162,7 @@ markers = [
 source = ["."]
 omit = [
     "TESTS/**",
+    "samples/local-scan/**",
     "scripts/**",
     "alembic/**",
     "dashboard/**",

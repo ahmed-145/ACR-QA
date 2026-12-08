@@ -416,7 +416,11 @@ def audit_readme(coverage_report: Path | None, *, write: bool) -> int:
         return 1
     floor = int(re.search(r"--cov-fail-under=(\d+)", workflow)[1])
     if coverage_report is not None:
-        measured = float(ElementTree.parse(coverage_report).getroot().attrib["line-rate"]) * 100
+        report = ElementTree.parse(coverage_report).getroot()
+        if any("samples/local-scan/" in entry.attrib["filename"] for entry in report.iter("class")):
+            print(f"Coverage: the excluded standalone demo fixture appears in {coverage_report}")
+            return 1
+        measured = float(report.attrib["line-rate"]) * 100
         # Coverage.py compares the percentage rounded to workflow precision.
         if round(measured) < floor:
             print(f"Coverage: expected at least {floor}%, found {measured:.2f}% in {coverage_report}")

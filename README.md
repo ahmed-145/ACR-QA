@@ -67,8 +67,8 @@ only question that matters at merge time: *is this finding real enough to block 
    55 Confirmed Tier
 ```
 
-Confirmed Tier findings fail the GitHub Code Review check. On this repository’s `main` branch,
-the check is advisory. GitHub enforces it at merge time when it is configured as a required status check.
+Confirmed Tier findings fail the GitHub Actions **Analyze Pull Request** check, which GitHub
+requires before a PR can merge into this repository’s `main` branch.
 
 ## The Proof — three reasons to trust it
 
@@ -196,7 +196,9 @@ default — the headline numbers above are pure-deterministic).
 [Pre-registered CVE results](docs/evaluation/CVE_RECALL.md) · ECDSA-P256 signed attestations ·
 Verified Remediation
 
-The coverage job excludes end-to-end tests and tests marked slow, exploit, or smoke.
+The test count describes Python test collection. The coverage job excludes end-to-end tests,
+tests marked slow, exploit, or smoke, and source under `samples/local-scan/`. PR Code Review
+scans supported files changed in the PR and skips the standalone demo fixture.
 
 ---
 
