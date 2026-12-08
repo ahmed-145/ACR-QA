@@ -77,6 +77,8 @@ jobs:
             **/*.js
             **/*.ts
             **/*.go
+          # This demo fixture intentionally contains findings for `make demo-local`.
+          files_ignore: samples/local-scan/**
 
       - name: Run ACR-QA Analysis
         if: steps.changed-files.outputs.any_changed == 'true'

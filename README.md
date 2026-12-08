@@ -67,7 +67,8 @@ only question that matters at merge time: *is this finding real enough to block 
    55 Confirmed Tier
 ```
 
-The Confirmed Tier can serve as a required GitHub status check. Other findings stay visible for triage.
+Confirmed Tier findings fail the GitHub Code Review check. On this repository’s `main` branch,
+the check is advisory. GitHub enforces it at merge time when it is configured as a required status check.
 
 ## The Proof — three reasons to trust it
 
@@ -129,7 +130,7 @@ named vanguard (all closed or paid) doesn't occupy.
 | Re-exploit to verify fix | ❌ | ❌ | ❌ | ✅ |
 | Scan attestation (ECDSA) | ❌ | ❌ | ❌ | ✅ |
 | SLSA L3 provenance | ❌ | ❌ | ❌ | ✅ |
-| Confirmed Tier (auto-block) | ❌ | ❌ | ❌ | ✅ |
+| Confirmed Tier (CI check) | ❌ | ❌ | ❌ | ✅ |
 | Optional gated LLM pass (deterministic by default) | partial | ❌ | ❌ | ✅ |
 | Self-hosted / $0 recurring | ❌ | ❌ | ❌ | ✅ |
 
@@ -186,7 +187,7 @@ See the [Confirmed Tier evaluation](docs/evaluation/CONFIRMED_TIER.md) and
 | Operating point | Use case |
 |---|---|
 | **Full output** | Developer triage and comprehensive review |
-| **Confirmed Tier** | High-precision merge gate |
+| **Confirmed Tier** | High-precision CI check |
 
 **Optional `--llm` augmentation** adds a *gated* LLM pass on top of the deterministic core (off by
 default — the headline numbers above are pure-deterministic).
@@ -236,7 +237,7 @@ C4Container
     }
 
     Container_Ext(groq, "Groq API", "LLM", "Llama 3.3-70b explanations · Llama 3.1-8b feasibility · free tier")
-    Container_Ext(gh, "GitHub / GitLab", "CI", "PR comments · SARIF upload · merge blocking")
+    Container_Ext(gh, "GitHub / GitLab", "CI", "PR comments · SARIF upload · CI checks")
 
     Rel(dev, cli, "runs analysis")
     Rel(cli, core, "invokes pipeline")
@@ -307,8 +308,9 @@ explanation; the model is given the rule text and cannot invent advice it can't 
 with varying temperature feed an N-gram-entropy consistency score; a second call (LLM4PFA) checks
 whether a HIGH finding's path is reachable in production.
 
-**Quality gate (`.acrqa.yml`).** `mode: block` fails CI (exit 1) and blocks the merge; per-repo rule
-disables, severity overrides, ignore-paths, and inline `# acr-qa:ignore` suppression are supported.
+**Quality check (`.acrqa.yml`).** `mode: block` causes CI to report a failure (exit 1) when thresholds
+are exceeded. Per-repository settings support rule disables, severity overrides, ignored paths,
+and inline `# acr-qa:ignore` suppression.
 
 ```yaml
 quality_gate: { mode: block, max_high: 0, max_medium: 5, max_security: 0 }
@@ -328,7 +330,7 @@ memory, and SARIF / provenance / Markdown export.
 #  2. Normalises, scores, generates AI explanations
 #  3. Posts a severity-sorted PR comment with code suggestions
 #  4. Uploads findings.sarif to the GitHub Security tab
-#  5. Fails the merge if the quality gate is violated (exit 1)
+#  5. Reports a failing check if a scan threshold is exceeded (exit 1)
 ```
 
 Secrets: `GROQ_API_KEY_1..4` · `GITHUB_TOKEN` (auto). Comment `acr-qa review` to trigger manually.
