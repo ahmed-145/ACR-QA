@@ -7,7 +7,6 @@ import argparse
 import hashlib
 import json
 import os
-import re
 import sys
 from pathlib import Path
 
@@ -28,8 +27,10 @@ def main() -> None:
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--public-key", type=Path, required=True)
     args = parser.parse_args()
-    image = re.fullmatch(r"([^@]+)@sha256:([0-9a-f]{64})", args.image)
-    if image is None:
+    image_name, separator, digest = args.image.partition("@sha256:")
+    if not (image_name and separator and len(digest) == 64) or "@" in image_name:
+        parser.error("--image requires a reference with a SHA-256 digest")
+    if any(char not in "0123456789abcdef" for char in digest):
         parser.error("--image requires a reference with a SHA-256 digest")
     if not os.environ.get("ACRQA_SIGNING_KEY", "").strip():
         parser.error("ACRQA_SIGNING_KEY is required")
@@ -58,7 +59,7 @@ def main() -> None:
             "total_findings": len(findings),
         },
     )
-    envelope["subject"] = {"name": image[1], "digest": {"sha256": image[2]}}
+    envelope["subject"] = {"name": image_name, "digest": {"sha256": digest}}
     envelope["predicate"]["sarif_sha256"] = hashlib.sha256(sarif).hexdigest()
     bundle = signer.sign(envelope)
     if not signer.verify(bundle, fingerprints={"ECDSA-P256": pin}):

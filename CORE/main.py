@@ -9,7 +9,7 @@ import json
 import logging
 import os
 import shutil
-import subprocess
+import subprocess  # nosec B404 - invokes local tools with argv and no shell expansion
 import sys
 import tempfile
 import time
@@ -136,43 +136,10 @@ class AnalysisPipeline:
         run_id = self.db.create_analysis_run(repo_name=repo_name, pr_number=pr_number)
         logger.info(f"      ✓ Run ID: {run_id}")
 
-        # Step 2: Run detection tools
-        logger.info("\n[2/5] Running detection tools...")
-        logger.info("      - Ruff (style & practices)")
-        logger.info("      - Semgrep (security & patterns)")
-        logger.info("      - Vulture (unused code)")
-        logger.info("      - jscpd (duplication)")
-
-        # Check if analyzing specific files or entire directory
-        if files:
-            # Only analyze specific files (for PR diffs)
-            logger.info(f"      - Analyzing {len(files)} changed files")
-            analysis_dir = tempfile.mkdtemp(prefix="acrqa_diff_")
-            try:
-                for f in files:
-                    src = Path(f)
-                    if src.exists():
-                        dest = Path(analysis_dir) / src.name
-                        shutil.copy2(str(src), str(dest))
-                subprocess.run(
-                    ["bash", "TOOLS/run_checks.sh", analysis_dir],
-                    check=True,
-                    stdout=subprocess.DEVNULL if json_output else None,
-                )
-            finally:
-                shutil.rmtree(analysis_dir, ignore_errors=True)
-        else:
-            subprocess.run(
-                ["bash", "TOOLS/run_checks.sh", self.target_dir],
-                check=True,
-                stdout=subprocess.DEVNULL if json_output else None,
-            )
-
-        logger.info("      ✓ Detection complete")
+        target = self._run_python_tools(files, json_output)
 
         # Step 2b: Run extra scanners (secrets + SCA)
         logger.info("\n[2b/5] Running extra scanners...")
-        target = analysis_dir if files and "analysis_dir" in dir() else self.target_dir
         extra_findings = self.run_extra_scanners(target)
         logger.info(f"      ✓ {len(extra_findings)} extra findings from secrets/SCA")
 
@@ -180,6 +147,178 @@ class AnalysisPipeline:
         logger.info("\n[3/5] Loading normalized findings...")
         findings = self._load_findings()
 
+        self._add_deep_findings(findings)
+
+        self._add_llm_findings(findings)
+
+        # Apply config filters: disabled rules, ignored paths, min severity
+        findings = self._apply_config_filters(findings)
+
+        findings = self._suppress_duplicate_findings(findings)
+
+        findings = self._limit_findings(findings)
+
+        findings = self._enrich_python_findings(findings)
+
+        findings = self._classify_confirmed_findings(findings)
+
+        # Cap findings per rule (max 5 per rule to prevent flooding)
+        findings = self._cap_per_rule(findings, max_per_rule=5)
+
+        # Sort findings: security/high first so they get explained within the limit
+        findings = self._sort_by_priority(findings)
+
+        total_findings = len(findings)
+        logger.info(f"      ✓ {total_findings} issues after filtering & dedup")
+
+        self._mark_new_findings(findings, baseline_run_id)
+
+        findings, explained = self._explain_python_findings(findings, run_id, rate_limiter, limit)
+
+        findings = self._complete_run(run_id, findings, total_findings, explained, rich_output, show_sarif=True)
+
+        self._finalize_findings(run_id, findings)
+
+        return run_id
+
+    def _complete_run(self, run_id, findings, total_findings, explained, rich_output, *, show_sarif):
+        # Mark run as complete
+        self.db.complete_analysis_run(run_id, total_findings)
+
+        # Save run ID for GitHub Actions
+        try:
+            with open(".acr_run_id.txt", "w") as f:
+                f.write(str(run_id))
+        except OSError:
+            pass
+
+        # Step 5: Quality Gate
+        logger.info("\n[5/5] Quality Gate evaluation...")
+        gate = QualityGate(config=self.config)
+        gate_result = gate.evaluate(findings)
+
+        if rich_output:
+            self._print_rich_output(findings, gate_result, run_id, explained)
+        else:
+            gate.print_report(gate_result)
+            logger.info(f"\n   Run ID: {run_id}")
+            logger.info(f"   Explanations Generated: {explained}")
+            logger.info("\nNext Steps:")
+            logger.info("   View dashboard: uvicorn FRONTEND.api.main:app --port 8000")
+            logger.info(f"   Generate report: python3 scripts/generate_report.py {run_id}")
+            if show_sarif:
+                logger.info(f"   Export SARIF: python3 scripts/export_sarif.py --run-id {run_id}")
+
+        findings = self._correlate_findings(findings)
+
+        self._gate_passed = not gate.should_block(gate_result)
+        self._gate_comment = gate.format_gate_comment(gate_result)
+
+        return findings
+
+    def _finalize_findings(self, run_id, findings):
+        # Persist FINAL filtered/deduped/capped findings.
+        # Per-PID filename mitigates `findings.json` collisions when scans run
+        # concurrently, but does NOT fix the deeper issue: intermediate tool
+        # outputs (ruff.json, bandit.json, semgrep.json, etc.) in DATA/outputs/
+        # are also shared across processes. Run scans sequentially for correct
+        # results until per-process workspaces are implemented.
+        import json as _json
+        import os as _os
+
+        output_path = Path("DATA/outputs")
+        output_path.mkdir(parents=True, exist_ok=True)
+        with open(output_path / "findings.json", "w") as _fp:
+            _json.dump(findings, _fp, indent=2, default=str)
+        with open(output_path / f"findings_pid{_os.getpid()}.json", "w") as _fp:
+            _json.dump(findings, _fp, indent=2, default=str)
+
+        # Provenance Attestation: sign scan metadata (Feature 13)
+        try:
+            from CORE.engines.attestation import AttestationEngine
+
+            scan_summary = {
+                "repo_name": str(self.target_dir),
+                "total_findings": len(findings),
+                "findings": _json.loads(_json.dumps(findings, default=str)),
+                "high_count": sum(1 for f in findings if f.get("canonical_severity") == "high"),
+                "medium_count": sum(1 for f in findings if f.get("canonical_severity") == "medium"),
+                "low_count": sum(1 for f in findings if f.get("canonical_severity") == "low"),
+                "reachability_enabled": True,
+                "verified_exploitable": sum(1 for f in findings if f.get("exploit_tier") == "verified-exploitable"),
+                "suppressed_by_embedding": sum(1 for f in findings if f.get("suppressed_by_embedding")),
+            }
+            AttestationEngine().attest_scan(run_id, scan_summary, self.db)
+        except Exception as _att_err:
+            logger.warning(f"Attestation skipped: {_att_err}")
+
+    def _correlate_findings(self, findings):
+        # Return exit code info
+        # Feature 9: Cross-language correlation
+        try:
+            from CORE.engines.cross_language_correlator import CrossLanguageCorrelator
+
+            correlator = CrossLanguageCorrelator(str(self.target_dir))
+            findings, corr_groups = correlator.enrich_findings(findings)
+            if corr_groups:
+                logger.info(f"\n[+] Cross-language correlations: {len(corr_groups)} chain(s) detected")
+                for g in corr_groups:
+                    logger.info(f"    [{g.combined_severity.upper()}] {g.correlation_type}: {g.chain_description[:80]}")
+
+                # Save correlation results to the database
+                for f in findings:
+                    if "_db_id" in f and "correlation_chain" in f:
+                        evidence = f.get("evidence", {})
+                        if isinstance(evidence, str):
+                            import json
+
+                            try:
+                                evidence = json.loads(evidence)
+                            except Exception:
+                                evidence = {}
+                        evidence["correlation_chain"] = f["correlation_chain"]
+                        evidence["correlation_severity"] = f.get("correlation_severity", "high")
+
+                        self.db.update_finding_correlation(
+                            finding_id=f["_db_id"], confidence_score=f.get("confidence_score"), evidence=evidence
+                        )
+        except Exception as e:
+            logger.error(f"Cross-language correlation error: {e}")
+
+        return findings
+
+    def _run_python_tools(self, files, json_output):
+        # Step 2: Run detection tools
+        logger.info("\n[2/5] Running detection tools...")
+        logger.info("      - Ruff (style & practices)")
+        logger.info("      - Semgrep (security & patterns)")
+        logger.info("      - Vulture (unused code)")
+        logger.info("      - jscpd (duplication)")
+
+        analysis_dir = tempfile.mkdtemp(prefix="acrqa_diff_") if files else None
+        target = analysis_dir or self.target_dir
+        try:
+            for filename in files or []:
+                source = Path(filename)
+                if source.exists():
+                    shutil.copy2(str(source), str(Path(target) / source.name))
+            bash = shutil.which("bash")
+            if bash is None:
+                raise FileNotFoundError("bash is required to run the Python scanners")
+            # The script is fixed and the scan directory is a single positional argument.
+            subprocess.run(  # nosec B603
+                [bash, "TOOLS/run_checks.sh", target],
+                check=True,
+                stdout=subprocess.DEVNULL if json_output else None,
+            )
+        finally:
+            if analysis_dir:
+                shutil.rmtree(analysis_dir, ignore_errors=True)
+
+        logger.info("      ✓ Detection complete")
+        return target
+
+    def _add_deep_findings(self, findings):
         # Step 3a: Deep AST security pass — the deterministic engine behind the project's RealVuln
         # results, now the product's primary security detector. The legacy tool pass (Ruff/Semgrep/
         # Bandit) is strong on style/quality but produced almost no real security recall (≈1 finding on
@@ -208,6 +347,7 @@ class AnalysisPipeline:
             except Exception as _deep_err:
                 logger.warning(f"Deep AST scan skipped: {_deep_err}")
 
+    def _add_llm_findings(self, findings):
         # Step 3b: LLM-augmented additive detection (--llm flag)
         # LLM finds what rules miss; gating holds precision ≥89%.
         # Union lift on RealVuln: +7.4pp recall (held-out: +5.2pp at 89.5% precision).
@@ -242,9 +382,7 @@ class AnalysisPipeline:
             except Exception as _llm_err:
                 logger.warning(f"LLM detection skipped: {_llm_err}")
 
-        # Apply config filters: disabled rules, ignored paths, min severity
-        findings = self._apply_config_filters(findings)
-
+    def _suppress_duplicate_findings(self, findings):
         # Triage Memory: suppress findings that match learned FP rules (Feature 6)
         from CORE.engines.triage_memory import TriageMemory
 
@@ -265,6 +403,9 @@ class AnalysisPipeline:
         # Deduplicate findings (same file+line+rule from different tools)
         findings = self._deduplicate_findings(findings)
 
+        return findings
+
+    def _limit_findings(self, findings):
         # Global pre-processing cap: keep top findings by severity before running
         # expensive engines (taint, reachability, exploit).  The per-rule cap of 5
         # runs later but only after all DB/taint work is done — on intentionally-
@@ -281,6 +422,9 @@ class AnalysisPipeline:
             )
             findings = findings[:_GLOBAL_CAP]
 
+        return findings
+
+    def _enrich_python_findings(self, findings):
         # ── Per-finding enrichment, bounded by cost ──────────────────────────────────
         # Sort by severity so the most important findings get the (capped) expensive analysis first.
         # Taint + reachability are pure-Python and cheap; exploit-verification spins a Docker sandbox
@@ -331,6 +475,9 @@ class AnalysisPipeline:
 
         findings = enrich_set + enrich_rest
 
+        return findings
+
+    def _classify_confirmed_findings(self, findings):
         # Confirmed Tier: classify each finding against the 4-criterion + reachability gate
         try:
             from CORE.engines.confirmed_tier import ConfirmedTierEngine
@@ -342,15 +489,9 @@ class AnalysisPipeline:
         except Exception as _ct_err:
             logger.warning(f"Confirmed Tier classification skipped: {_ct_err}")
 
-        # Cap findings per rule (max 5 per rule to prevent flooding)
-        findings = self._cap_per_rule(findings, max_per_rule=5)
+        return findings
 
-        # Sort findings: security/high first so they get explained within the limit
-        findings = self._sort_by_priority(findings)
-
-        total_findings = len(findings)
-        logger.info(f"      ✓ {total_findings} issues after filtering & dedup")
-
+    def _mark_new_findings(self, findings, baseline_run_id):
         # Baseline comparison
         if baseline_run_id:
             logger.info(f"\n[3.5/5] Comparing against baseline run ID {baseline_run_id}...")
@@ -368,7 +509,7 @@ class AnalysisPipeline:
 
                         try:
                             evidence = json.loads(evidence)
-                        except:
+                        except json.JSONDecodeError:
                             evidence = {}
                     snippet = evidence.get("snippet", "")[:200]
                     raw = f"{bf.get('canonical_rule_id')}:{bf.get('file_path')}:{snippet}"
@@ -399,6 +540,7 @@ class AnalysisPipeline:
             for f in findings:
                 f["is_new"] = True
 
+    def _explain_python_findings(self, findings, run_id, rate_limiter, limit):
         # Step 4: Generate AI explanations (with caching)
         logger.info("[4/5] Generating AI explanations (Groq API)...")
 
@@ -414,33 +556,10 @@ class AnalysisPipeline:
         else:
             effective_limit = min(limit, max_explanations) if limit is not None else max_explanations
 
-        # Insert ALL findings into DB regardless of explanation limit.
-        findings_with_snippets = []
-        for f in findings:
-            f["_db_id"] = self.db.insert_finding(run_id, f)
-            # Persist reachability result when available
-            if f.get("reachability_status") and f["_db_id"]:
-                try:
-                    self.db.update_finding_reachability(
-                        f["_db_id"],
-                        f["reachability_status"],
-                        f.get("reachability_penalty", 0),
-                    )
-                except Exception:
-                    pass
-            # Persist exploit verification result when available
-            if f.get("exploit_tier") and f["_db_id"]:
-                try:
-                    self.db.update_finding_exploit_status(
-                        f["_db_id"],
-                        f["exploit_tier"],
-                        f.get("exploit_proof"),
-                        f.get("exploit_verified", False),
-                    )
-                except Exception:
-                    pass
+        self._store_python_findings(findings, run_id)
 
         # Only request AI explanations for the capped subset.
+        findings_with_snippets = []
         findings_to_explain = findings[:effective_limit] if effective_limit else []
         for f in findings_to_explain:
             snippet = extract_code_snippet(
@@ -482,6 +601,39 @@ class AnalysisPipeline:
                 logger.info(f"      [{i}/{len(findings_to_explain)}] {rule_id} ✓ ({latency}ms)")
                 self.db.insert_explanation(f["_db_id"], expl)
 
+        findings = self._triage_findings(findings, effective_limit)
+
+        self._record_explanation_cost(explanations, run_id)
+
+        return findings, len(findings_to_explain)
+
+    def _store_python_findings(self, findings, run_id):
+        # Insert ALL findings into DB regardless of explanation limit.
+        for f in findings:
+            f["_db_id"] = self.db.insert_finding(run_id, f)
+            # Persist reachability result when available
+            if f.get("reachability_status") and f["_db_id"]:
+                try:
+                    self.db.update_finding_reachability(
+                        f["_db_id"],
+                        f["reachability_status"],
+                        f.get("reachability_penalty", 0),
+                    )
+                except Exception:
+                    logger.debug("Could not store finding metadata", exc_info=True)
+            # Persist exploit verification result when available
+            if f.get("exploit_tier") and f["_db_id"]:
+                try:
+                    self.db.update_finding_exploit_status(
+                        f["_db_id"],
+                        f["exploit_tier"],
+                        f.get("exploit_proof"),
+                        f.get("exploit_verified", False),
+                    )
+                except Exception:
+                    logger.debug("Could not store finding metadata", exc_info=True)
+
+    def _triage_findings(self, findings, effective_limit):
         # Triage Agent: multi-step LLM reasoning on HIGH/CRITICAL findings (Phase 3)
         # Skip when limit=0 (--no-ai mode) to avoid Groq API calls in eval/CI contexts.
         try:
@@ -503,6 +655,9 @@ class AnalysisPipeline:
         except Exception as _ta_err:
             logger.warning(f"Triage agent skipped: {_ta_err}")
 
+        return findings
+
+    def _record_explanation_cost(self, explanations, run_id):
         # FinOps: aggregate token cost across all explanations (task 12.32)
         try:
             total_tokens = sum((e.get("tokens_used") or 0) for e in explanations if isinstance(e, dict))
@@ -516,103 +671,132 @@ class AnalysisPipeline:
         except Exception as _cost_err:
             logger.debug(f"Cost telemetry skipped: {_cost_err}")
 
-        # Mark run as complete
-        self.db.complete_analysis_run(run_id, total_findings)
-
-        # Save run ID for GitHub Actions
+    def _enrich_js_dependencies(self, findings):
+        # Step 2b: Extra scanners (CBoM — secrets/SCA not applicable for JS targets)
+        logger.info("\n[2b/5] Running extra scanners...")
         try:
-            with open(".acr_run_id.txt", "w") as f:
-                f.write(str(run_id))
-        except OSError:
-            pass
+            from CORE.engines.cbom_scanner import CBoMScanner
 
-        # Step 5: Quality Gate
-        logger.info("\n[5/5] Quality Gate evaluation...")
-        gate = QualityGate(config=self.config)
-        gate_result = gate.evaluate(findings)
-
-        if rich_output:
-            self._print_rich_output(findings, gate_result, run_id, len(findings_to_explain))
-        else:
-            gate.print_report(gate_result)
-            logger.info(f"\n   Run ID: {run_id}")
-            logger.info(f"   Explanations Generated: {len(findings_to_explain)}")
-            logger.info("\nNext Steps:")
-            logger.info("   View dashboard: uvicorn FRONTEND.api.main:app --port 8000")
-            logger.info(f"   Generate report: python3 scripts/generate_report.py {run_id}")
-            logger.info(f"   Export SARIF: python3 scripts/export_sarif.py --run-id {run_id}")
-
-        # Return exit code info
-        # Feature 9: Cross-language correlation
-        try:
-            from CORE.engines.cross_language_correlator import CrossLanguageCorrelator
-
-            correlator = CrossLanguageCorrelator(str(self.target_dir))
-            findings, corr_groups = correlator.enrich_findings(findings)
-            if corr_groups:
-                logger.info(f"\n[+] Cross-language correlations: {len(corr_groups)} chain(s) detected")
-                for g in corr_groups:
-                    logger.info(f"    [{g.combined_severity.upper()}] {g.correlation_type}: {g.chain_description[:80]}")
-
-                # Save correlation results to the database
-                for f in findings:
-                    if "_db_id" in f and "correlation_chain" in f:
-                        evidence = f.get("evidence", {})
-                        if isinstance(evidence, str):
-                            import json
-
-                            try:
-                                evidence = json.loads(evidence)
-                            except Exception:
-                                evidence = {}
-                        evidence["correlation_chain"] = f["correlation_chain"]
-                        evidence["correlation_severity"] = f.get("correlation_severity", "high")
-
-                        self.db.update_finding_correlation(
-                            finding_id=f["_db_id"], confidence_score=f.get("confidence_score"), evidence=evidence
-                        )
+            cbom = CBoMScanner(target_dir=str(self.target_dir))
+            cbom_report = cbom.scan()
+            cbom_findings = cbom.to_findings(cbom_report)
+            findings.extend(cbom_findings)
+            logger.info(
+                f"      - CBoM: {cbom_report.total_usages} crypto usages — "
+                f"🔴{cbom_report.unsafe_count} unsafe  "
+                f"🟡{cbom_report.warn_count} warn  "
+                f"🟢{cbom_report.safe_count} safe"
+            )
         except Exception as e:
-            logger.error(f"Cross-language correlation error: {e}")
+            logger.error(f"      - CBoM scan error: {e}")
 
-        self._gate_passed = not gate.should_block(gate_result)
-        self._gate_comment = gate.format_gate_comment(gate_result)
-
-        # Persist FINAL filtered/deduped/capped findings.
-        # Per-PID filename mitigates `findings.json` collisions when scans run
-        # concurrently, but does NOT fix the deeper issue: intermediate tool
-        # outputs (ruff.json, bandit.json, semgrep.json, etc.) in DATA/outputs/
-        # are also shared across processes. Run scans sequentially for correct
-        # results until per-process workspaces are implemented.
-        import json as _json
-        import os as _os
-
-        output_path = Path("DATA/outputs")
-        output_path.mkdir(parents=True, exist_ok=True)
-        with open(output_path / "findings.json", "w") as _fp:
-            _json.dump(findings, _fp, indent=2, default=str)
-        with open(output_path / f"findings_pid{_os.getpid()}.json", "w") as _fp:
-            _json.dump(findings, _fp, indent=2, default=str)
-
-        # Provenance Attestation: sign scan metadata (Feature 13)
+        # Dependency reachability enrichment
         try:
-            from CORE.engines.attestation import AttestationEngine
+            from CORE.engines.dependency_reachability import DependencyReachabilityChecker
 
-            scan_summary = {
-                "repo_name": str(self.target_dir),
-                "total_findings": len(findings),
-                "findings": _json.loads(_json.dumps(findings, default=str)),
-                "high_count": sum(1 for f in findings if f.get("canonical_severity") == "high"),
-                "medium_count": sum(1 for f in findings if f.get("canonical_severity") == "medium"),
-                "low_count": sum(1 for f in findings if f.get("canonical_severity") == "low"),
-                "reachability_enabled": True,
-                "verified_exploitable": sum(1 for f in findings if f.get("exploit_tier") == "verified-exploitable"),
-                "suppressed_by_embedding": sum(1 for f in findings if f.get("suppressed_by_embedding")),
-            }
-            AttestationEngine().attest_scan(run_id, scan_summary, self.db)
-        except Exception as _att_err:
-            logger.warning(f"Attestation skipped: {_att_err}")
+            checker = DependencyReachabilityChecker(str(self.target_dir))
+            findings = checker.enrich_findings(findings)
+            # Count how many npm findings got reachability data
+            enriched = [f for f in findings if "reachability_level" in f]
+            if enriched:
+                direct = sum(1 for f in enriched if f.get("reachability_level") == "DIRECT")
+                transitive = sum(1 for f in enriched if f.get("reachability_level") == "TRANSITIVE")
+                unknown = sum(1 for f in enriched if f.get("reachability_level") == "UNKNOWN")
+                logger.info(
+                    f"      - Reachability: {len(enriched)} npm findings — "
+                    f"🔴{direct} direct  🟡{transitive} transitive  ⚪{unknown} unknown"
+                )
+        except Exception as e:
+            logger.error(f"      - Reachability check error: {e}")
 
-        return run_id
+        return findings
+
+    def _enrich_js_findings(self, findings):
+        # Call Graph Reachability for any Python files in JS repo (Feature 9)
+        try:
+            from CORE.engines.reachability import CallGraphReachability
+
+            findings = CallGraphReachability().enrich_findings(findings, str(self.target_dir))
+            dead = sum(1 for f in findings if f.get("reachability_status") == "UNREACHABLE")
+            if dead:
+                logger.info(f"      - Reachability: {dead} finding(s) in unreachable functions (−20 confidence)")
+        except Exception as _reach_err:
+            logger.warning(f"Reachability enrichment skipped: {_reach_err}")
+
+        # Proof-of-Exploit: Docker-based DAST verification for HIGH findings (Feature 12)
+        try:
+            from CORE.engines.exploit_verifier import ExploitVerifier
+
+            findings = ExploitVerifier().enrich_findings(
+                findings, str(self.target_dir), db=self.db, target_repo=self.repo_name
+            )
+            verified = sum(1 for f in findings if f.get("exploit_tier") == "verified-exploitable")
+            if verified:
+                logger.info(f"      - Exploit Verifier: {verified} finding(s) confirmed exploitable via Docker PoC")
+        except Exception as _ev_err:
+            logger.warning(f"Exploit verification skipped: {_ev_err}")
+
+        return findings
+
+    def _explain_js_findings(self, findings, run_id, rate_limiter, limit):
+        # Step 4: AI explanations
+        logger.info("\n[4/5] Generating AI explanations (Groq API)...")
+        redis_client = rate_limiter.redis if rate_limiter and rate_limiter.redis else None
+        self.explainer = ExplanationEngine(redis_client=redis_client)
+
+        max_explanations = self.config.get("ai", {}).get("max_explanations", 50)
+        effective_limit = min(limit, max_explanations) if limit is not None else max_explanations
+
+        # If limit is explicitly 0 (no-ai), don't explain anything
+        if limit == 0:
+            findings_to_explain = []
+            logger.info("      - AI explanations disabled (--no-ai)")
+        else:
+            # For JS: only explain HIGH findings by default to keep latency low
+            high_findings = [f for f in findings if f.get("canonical_severity") == "high"]
+            findings_to_explain = high_findings[:effective_limit] if effective_limit else high_findings
+
+        findings_with_snippets = []
+        for f in findings:
+            f["_db_id"] = self.db.insert_finding(run_id, f)
+            # Persist exploit verification result when available
+            if f.get("exploit_tier") and f["_db_id"]:
+                try:
+                    self.db.update_finding_exploit_status(
+                        f["_db_id"],
+                        f["exploit_tier"],
+                        f.get("exploit_proof"),
+                        f.get("exploit_verified", False),
+                    )
+                except Exception:
+                    logger.debug("Could not store finding metadata", exc_info=True)
+            if f in findings_to_explain:
+                snippet = extract_code_snippet(
+                    f.get("file_path", f.get("file", "")),
+                    f.get("line", 0),
+                    context_lines=3,
+                )
+                findings_with_snippets.append({"finding": f, "snippet": snippet})
+
+        if findings_with_snippets:
+            logger.info(f"      Batching {len(findings_with_snippets)} HIGH explanations...")
+            import time as _time
+
+            start_time = _time.time()
+            explanations = self.explainer.generate_explanation_batch(findings_with_snippets)
+            total_time = int((_time.time() - start_time) * 1000)
+            logger.info(f"✓ ({total_time}ms total)")
+            for f_data, expl in zip(findings_with_snippets, explanations, strict=False):
+                f = f_data["finding"]
+                rule_id = f.get("canonical_rule_id", "UNKNOWN")
+                if isinstance(expl, Exception):
+                    logger.error(f"      ✗ {rule_id}: {expl}")
+                else:
+                    self.db.insert_explanation(f["_db_id"], expl)
+        else:
+            logger.info("      (no HIGH findings to explain)")
+
+        return len(findings_with_snippets)
 
     def _print_rich_output(self, findings, gate_result, run_id, num_explained):
         """Display findings using Rich library for beautiful terminal output."""
@@ -932,220 +1116,25 @@ class AnalysisPipeline:
 
         logger.info(f"      ✓ {len(findings)} raw findings from JS tools")
 
-        # Step 2b: Extra scanners (CBoM — secrets/SCA not applicable for JS targets)
-        logger.info("\n[2b/5] Running extra scanners...")
-        try:
-            from CORE.engines.cbom_scanner import CBoMScanner
-
-            cbom = CBoMScanner(target_dir=str(self.target_dir))
-            cbom_report = cbom.scan()
-            cbom_findings = cbom.to_findings(cbom_report)
-            findings.extend(cbom_findings)
-            logger.info(
-                f"      - CBoM: {cbom_report.total_usages} crypto usages — "
-                f"🔴{cbom_report.unsafe_count} unsafe  "
-                f"🟡{cbom_report.warn_count} warn  "
-                f"🟢{cbom_report.safe_count} safe"
-            )
-        except Exception as e:
-            logger.error(f"      - CBoM scan error: {e}")
-
-        # Dependency reachability enrichment
-        try:
-            from CORE.engines.dependency_reachability import DependencyReachabilityChecker
-
-            checker = DependencyReachabilityChecker(str(self.target_dir))
-            findings = checker.enrich_findings(findings)
-            # Count how many npm findings got reachability data
-            enriched = [f for f in findings if "reachability_level" in f]
-            if enriched:
-                direct = sum(1 for f in enriched if f.get("reachability_level") == "DIRECT")
-                transitive = sum(1 for f in enriched if f.get("reachability_level") == "TRANSITIVE")
-                unknown = sum(1 for f in enriched if f.get("reachability_level") == "UNKNOWN")
-                logger.info(
-                    f"      - Reachability: {len(enriched)} npm findings — "
-                    f"🔴{direct} direct  🟡{transitive} transitive  ⚪{unknown} unknown"
-                )
-        except Exception as e:
-            logger.error(f"      - Reachability check error: {e}")
+        findings = self._enrich_js_dependencies(findings)
 
         # Step 3: Apply same pipeline filters as Python path
         logger.info("\n[3/5] Filtering and normalizing findings...")
         findings = self._apply_config_filters(findings)
 
-        # Triage Memory: suppress findings that match learned FP rules (Feature 6)
-        from CORE.engines.triage_memory import TriageMemory
+        findings = self._suppress_duplicate_findings(findings)
 
-        findings, suppressed = TriageMemory().suppress_findings(findings, self.db)
-        if suppressed:
-            logger.info(f"      - Triage Memory: suppressed {suppressed} known false positive(s)")
+        findings = self._enrich_js_findings(findings)
 
-        # Learned Suppression: semantic embedding-based FP suppression (Feature 10)
-        try:
-            from CORE.engines.learned_suppression import LearnedSuppressionEngine
-
-            findings, sem_suppressed = LearnedSuppressionEngine().suppress(findings, self.db)
-            if sem_suppressed:
-                logger.info(f"      - Learned Suppression: {sem_suppressed} finding(s) zeroed by embedding similarity")
-        except Exception as _ls_err:
-            logger.warning(f"Learned suppression skipped: {_ls_err}")
-
-        findings = self._deduplicate_findings(findings)
-
-        # Call Graph Reachability for any Python files in JS repo (Feature 9)
-        try:
-            from CORE.engines.reachability import CallGraphReachability
-
-            findings = CallGraphReachability().enrich_findings(findings, str(self.target_dir))
-            dead = sum(1 for f in findings if f.get("reachability_status") == "UNREACHABLE")
-            if dead:
-                logger.info(f"      - Reachability: {dead} finding(s) in unreachable functions (−20 confidence)")
-        except Exception as _reach_err:
-            logger.warning(f"Reachability enrichment skipped: {_reach_err}")
-
-        # Proof-of-Exploit: Docker-based DAST verification for HIGH findings (Feature 12)
-        try:
-            from CORE.engines.exploit_verifier import ExploitVerifier
-
-            findings = ExploitVerifier().enrich_findings(
-                findings, str(self.target_dir), db=self.db, target_repo=self.repo_name
-            )
-            verified = sum(1 for f in findings if f.get("exploit_tier") == "verified-exploitable")
-            if verified:
-                logger.info(f"      - Exploit Verifier: {verified} finding(s) confirmed exploitable via Docker PoC")
-        except Exception as _ev_err:
-            logger.warning(f"Exploit verification skipped: {_ev_err}")
-
-        # Confirmed Tier: classify each finding against the 4-criterion + reachability gate
-        try:
-            from CORE.engines.confirmed_tier import ConfirmedTierEngine
-
-            findings = ConfirmedTierEngine().enrich_findings(findings)
-            confirmed = sum(1 for f in findings if f.get("confirmed_tier"))
-            if confirmed:
-                logger.info(f"      - Confirmed Tier: {confirmed} finding(s) meet the 96.4%-precision gate")
-        except Exception as _ct_err:
-            logger.warning(f"Confirmed Tier classification skipped: {_ct_err}")
+        findings = self._classify_confirmed_findings(findings)
 
         findings = self._sort_by_priority(findings)
         total_findings = len(findings)
         logger.info(f"      ✓ {total_findings} issues after filtering & dedup")
 
-        # Step 4: AI explanations
-        logger.info("\n[4/5] Generating AI explanations (Groq API)...")
-        redis_client = rate_limiter.redis if rate_limiter and rate_limiter.redis else None
-        self.explainer = ExplanationEngine(redis_client=redis_client)
+        explained = self._explain_js_findings(findings, run_id, rate_limiter, limit)
 
-        max_explanations = self.config.get("ai", {}).get("max_explanations", 50)
-        effective_limit = min(limit, max_explanations) if limit is not None else max_explanations
-
-        # If limit is explicitly 0 (no-ai), don't explain anything
-        if limit == 0:
-            findings_to_explain = []
-            logger.info("      - AI explanations disabled (--no-ai)")
-        else:
-            # For JS: only explain HIGH findings by default to keep latency low
-            high_findings = [f for f in findings if f.get("canonical_severity") == "high"]
-            findings_to_explain = high_findings[:effective_limit] if effective_limit else high_findings
-
-        findings_with_snippets = []
-        for f in findings:
-            f["_db_id"] = self.db.insert_finding(run_id, f)
-            # Persist exploit verification result when available
-            if f.get("exploit_tier") and f["_db_id"]:
-                try:
-                    self.db.update_finding_exploit_status(
-                        f["_db_id"],
-                        f["exploit_tier"],
-                        f.get("exploit_proof"),
-                        f.get("exploit_verified", False),
-                    )
-                except Exception:
-                    pass
-            if f in findings_to_explain:
-                snippet = extract_code_snippet(
-                    f.get("file_path", f.get("file", "")),
-                    f.get("line", 0),
-                    context_lines=3,
-                )
-                findings_with_snippets.append({"finding": f, "snippet": snippet})
-
-        if findings_with_snippets:
-            logger.info(f"      Batching {len(findings_with_snippets)} HIGH explanations...")
-            import time as _time
-
-            start_time = _time.time()
-            explanations = self.explainer.generate_explanation_batch(findings_with_snippets)
-            total_time = int((_time.time() - start_time) * 1000)
-            logger.info(f"✓ ({total_time}ms total)")
-            for f_data, expl in zip(findings_with_snippets, explanations, strict=False):
-                f = f_data["finding"]
-                rule_id = f.get("canonical_rule_id", "UNKNOWN")
-                if isinstance(expl, Exception):
-                    logger.error(f"      ✗ {rule_id}: {expl}")
-                else:
-                    self.db.insert_explanation(f["_db_id"], expl)
-        else:
-            logger.info("      (no HIGH findings to explain)")
-
-        # Mark run complete
-        self.db.complete_analysis_run(run_id, total_findings)
-
-        # Save run ID for GitHub Actions
-        try:
-            with open(".acr_run_id.txt", "w") as fh:
-                fh.write(str(run_id))
-        except OSError:
-            pass
-
-        # Step 5: Quality gate
-        logger.info("\n[5/5] Quality Gate evaluation...")
-        gate = QualityGate(config=self.config)
-        gate_result = gate.evaluate(findings)
-
-        if rich_output:
-            self._print_rich_output(findings, gate_result, run_id, len(findings_with_snippets))
-        else:
-            gate.print_report(gate_result)
-            logger.info(f"\n   Run ID: {run_id}")
-            logger.info(f"   Explanations Generated: {len(findings_with_snippets)}")
-            logger.info("\nNext Steps:")
-            logger.info("   View dashboard: uvicorn FRONTEND.api.main:app --port 8000")
-            logger.info(f"   Generate report: python3 scripts/generate_report.py {run_id}")
-
-        # Feature 9: Cross-language correlation
-        try:
-            from CORE.engines.cross_language_correlator import CrossLanguageCorrelator
-
-            correlator = CrossLanguageCorrelator(str(self.target_dir))
-            findings, corr_groups = correlator.enrich_findings(findings)
-            if corr_groups:
-                logger.info(f"\n[+] Cross-language correlations: {len(corr_groups)} chain(s) detected")
-                for g in corr_groups:
-                    logger.info(f"    [{g.combined_severity.upper()}] {g.correlation_type}: {g.chain_description[:80]}")
-
-                # Save correlation results to the database
-                for f in findings:
-                    if "_db_id" in f and "correlation_chain" in f:
-                        evidence = f.get("evidence", {})
-                        if isinstance(evidence, str):
-                            import json
-
-                            try:
-                                evidence = json.loads(evidence)
-                            except Exception:
-                                evidence = {}
-                        evidence["correlation_chain"] = f["correlation_chain"]
-                        evidence["correlation_severity"] = f.get("correlation_severity", "high")
-
-                        self.db.update_finding_correlation(
-                            finding_id=f["_db_id"], confidence_score=f.get("confidence_score"), evidence=evidence
-                        )
-        except Exception as e:
-            logger.error(f"Cross-language correlation error: {e}")
-
-        self._gate_passed = not gate.should_block(gate_result)
-        self._gate_comment = gate.format_gate_comment(gate_result)
+        findings = self._complete_run(run_id, findings, total_findings, explained, rich_output, show_sarif=False)
 
         # Print summary
         high = sum(1 for f in findings if f.get("canonical_severity") == "high")
@@ -1156,38 +1145,7 @@ class AnalysisPipeline:
         for err in results.get("errors", []):
             logger.info(f"  ⚠️  {err}")
 
-        # Write findings.json so --json flag can read it.
-        # Per-PID filename prevents collisions when multiple scans run concurrently
-        # (run_id may be None if DB is unavailable; PID is always defined).
-        # Legacy `findings.json` kept for backward-compat with helper scripts.
-        import json as _json
-        import os as _os
-
-        output_path = Path("DATA/outputs")
-        output_path.mkdir(parents=True, exist_ok=True)
-        with open(output_path / "findings.json", "w") as _fp:
-            _json.dump(findings, _fp, indent=2, default=str)
-        with open(output_path / f"findings_pid{_os.getpid()}.json", "w") as _fp:
-            _json.dump(findings, _fp, indent=2, default=str)
-
-        # Provenance Attestation: sign scan metadata (Feature 13)
-        try:
-            from CORE.engines.attestation import AttestationEngine
-
-            scan_summary = {
-                "repo_name": str(self.target_dir),
-                "total_findings": len(findings),
-                "findings": _json.loads(_json.dumps(findings, default=str)),
-                "high_count": sum(1 for f in findings if f.get("canonical_severity") == "high"),
-                "medium_count": sum(1 for f in findings if f.get("canonical_severity") == "medium"),
-                "low_count": sum(1 for f in findings if f.get("canonical_severity") == "low"),
-                "reachability_enabled": True,
-                "verified_exploitable": sum(1 for f in findings if f.get("exploit_tier") == "verified-exploitable"),
-                "suppressed_by_embedding": sum(1 for f in findings if f.get("suppressed_by_embedding")),
-            }
-            AttestationEngine().attest_scan(run_id, scan_summary, self.db)
-        except Exception as _att_err:
-            logger.warning(f"Attestation skipped: {_att_err}")
+        self._finalize_findings(run_id, findings)
 
         return run_id
 
@@ -1287,9 +1245,14 @@ class AnalysisPipeline:
 
 def get_diff_files(base_branch: str = "main") -> list:
     """Get changed Python files from git diff against base branch."""
+    git = shutil.which("git")
+    if git is None:
+        logger.info("Git unavailable. Analyzing full directory instead.")
+        return []
     try:
-        result = subprocess.run(
-            ["git", "diff", "--name-only", "--diff-filter=ACM", base_branch],
+        # The base ref is data after --end-of-options and before the path separator.
+        result = subprocess.run(  # nosec B603
+            [git, "diff", "--name-only", "--diff-filter=ACM", "--end-of-options", base_branch, "--"],
             capture_output=True,
             text=True,
             check=True,
@@ -1485,140 +1448,17 @@ def main():
 
     pipeline = AnalysisPipeline(target_dir=args.target_dir, files=files, standalone=args.standalone)
 
-    # --lang: Route to JS adapter when JS/TS project is detected or specified
-    language = args.language
-    if language == "auto":
-        from CORE.adapters.js_adapter import JavaScriptAdapter
-
-        language = JavaScriptAdapter.detect_language(args.target_dir)
-        if language == "unknown":
-            from CORE.adapters.go_adapter import GoAdapter
-
-            if GoAdapter.detect_language(args.target_dir) == "go":
-                language = "go"
-        if language != "python":
-            logger.info(f"🔍 Auto-detected language: {language}")
+    language = _select_language(args)
 
     if language == "go":
-        import dataclasses
-
-        from CORE.adapters.go_adapter import GoAdapter
-
-        logger.info(f"\n🟦 ACR-QA Go Adapter — analyzing {args.target_dir}")
-        logger.info("=" * 50)
-        go_adapter = GoAdapter(target_dir=args.target_dir)
-        tools_ok = go_adapter.check_tools_available()
-        logger.info(
-            f"      gosec: {'✓' if tools_ok['gosec'] else '✗'}  staticcheck: {'✓' if tools_ok['staticcheck'] else '✗'}"
-        )
-        results = go_adapter.run_tools()
-        for err in results.get("errors", []):
-            logger.info(f"      ⚠ {err}")
-        findings_obj = go_adapter.get_all_findings(results)
-        findings = [dataclasses.asdict(f) if hasattr(f, "__dataclass_fields__") else vars(f) for f in findings_obj]
-        for f in findings:
-            f.setdefault("canonical_rule_id", f.get("rule_id", "UNKNOWN"))
-            f.setdefault("canonical_severity", f.get("severity", "low"))
-            f.setdefault("file_path", f.get("file", ""))
-            f.setdefault("line_number", f.get("line", 0))
-        logger.info(f"      ✓ {len(findings)} findings from Go tools")
-
-        # Save to findings.json (legacy) + per-PID file (concurrency-safe).
-        output_path = Path("DATA/outputs")
-        output_path.mkdir(parents=True, exist_ok=True)
-        import json as _json
-        import os as _os
-
-        with open(output_path / "findings.json", "w") as _fp:
-            _json.dump(findings, _fp, indent=2, default=str)
-        with open(output_path / f"findings_pid{_os.getpid()}.json", "w") as _fp:
-            _json.dump(findings, _fp, indent=2, default=str)
-
-        if args.json_output:
-            import sys as _sys
-
-            _sys.stdout.write(_json.dumps(findings, indent=2, default=str))
-            _sys.stdout.flush()
-        else:
-            # Print findings summary
-            high_f = [f for f in findings if f.get("canonical_severity") == "high"]
-            medium_f = [f for f in findings if f.get("canonical_severity") == "medium"]
-            low_f = [f for f in findings if f.get("canonical_severity") == "low"]
-            logger.info(f"\n  🔴 High: {len(high_f)}  🟡 Medium: {len(medium_f)}  🟢 Low: {len(low_f)}")
-            logger.info("\n  Top findings:")
-            for f in sorted(
-                findings, key=lambda x: {"high": 0, "medium": 1, "low": 2}.get(x.get("canonical_severity", "low"), 2)
-            )[:10]:
-                logger.info(
-                    f"    [{f.get('canonical_severity','?').upper()}] {f.get('canonical_rule_id')} — {f.get('file_path','').split('/')[-1]}:{f.get('line_number',0)} — {f.get('message','')[:60]}"
-                )
-
-        # Quality Gate for Go
-        from CORE.engines.quality_gate import QualityGate
-
-        gate = QualityGate(config=pipeline.config)
-        gate_result = gate.evaluate(findings)
-        if not args.json_output:
-            gate.print_report(gate_result)
-
-        if args.run_id_file:
-            run_id = pipeline.db.create_analysis_run(repo_name=args.repo_name, pr_number=args.pr_number)
-            for finding in findings:
-                pipeline.db.insert_finding(run_id, finding)
-            pipeline.db.complete_analysis_run(run_id, len(findings))
-            _publish_run_id(args.run_id_file, run_id)
-
-        if gate.should_block(gate_result):
-            logger.error("\n❌ Exiting with code 1 (quality gate failed)")
-            sys.exit(1)
+        _run_go_cli(args, pipeline)
         return
 
     if language in ("javascript", "typescript"):
-        run_id = pipeline.run_js(
-            repo_name=args.repo_name,
-            pr_number=args.pr_number,
-            limit=args.limit if args.ai else 0,
-            rich_output=args.rich,
-        )
-        if args.json_output and run_id:
-            # Per-PID path avoids collisions when scans run concurrently
-            import os as _os
-
-            per_run_path = Path(f"DATA/outputs/findings_pid{_os.getpid()}.json")
-            findings_path = per_run_path if per_run_path.exists() else Path("DATA/outputs/findings.json")
-            if findings_path.exists():
-                with open(findings_path) as fp:  # NOSONAR
-                    import sys as _sys
-
-                    _sys.stdout.write(fp.read())
-                    _sys.stdout.flush()
-            else:
-                logger.info("[]")
-        _publish_run_id(args.run_id_file, run_id)
-        if run_id and hasattr(pipeline, "_gate_passed") and not pipeline._gate_passed:
-            logger.error("\n❌ Exiting with code 1 (quality gate failed)")
-            sys.exit(1)
+        _run_js_cli(args, pipeline)
         return
 
-    # --ai-code-diff: restrict files to those touched by AI assistants
-    if getattr(args, "ai_code_diff", False):
-        try:
-            from CORE.engines.ai_code_diff import AiCodeDiffFilter
-
-            ai_filter = AiCodeDiffFilter(repo_dir=args.target_dir)
-            ai_files = ai_filter.get_ai_touched_files()
-            summary = ai_filter.summary()
-            if ai_files:
-                logger.info(f"🤖 AI-code diff mode: {summary['ai_touched_count']} AI-touched file(s) detected")
-                for af in sorted(ai_files)[:10]:
-                    logger.info(f"   • {af}")
-                if len(ai_files) > 10:
-                    logger.info(f"   … and {len(ai_files) - 10} more")
-                files = sorted(ai_files) if files is None else [f for f in files if f in ai_files]
-            else:
-                logger.warning("🤖 AI-code diff mode: no AI-touched files detected — running full analysis")
-        except Exception as _acd_err:
-            logger.warning(f"AI-code diff detection skipped: {_acd_err}")
+    files = _restrict_ai_diff(args, files)
 
     # --fast: skip slow engines, return Confirmed Tier only in <30s
     if getattr(args, "fast", False):
@@ -1645,6 +1485,160 @@ def main():
         json_output=args.json_output,
     )
 
+    _emit_scan_outputs(args, run_id)
+
+    _publish_run_id(args.run_id_file, run_id)
+
+    # Exit with non-zero code if quality gate failed
+    if run_id and hasattr(pipeline, "_gate_passed") and not pipeline._gate_passed:
+        logger.error("\n❌ Exiting with code 1 (quality gate failed)")
+        sys.exit(1)
+
+
+def _select_language(args):
+    # --lang: Route to JS adapter when JS/TS project is detected or specified
+    language = args.language
+    if language == "auto":
+        from CORE.adapters.js_adapter import JavaScriptAdapter
+
+        language = JavaScriptAdapter.detect_language(args.target_dir)
+        if language == "unknown":
+            from CORE.adapters.go_adapter import GoAdapter
+
+            if GoAdapter.detect_language(args.target_dir) == "go":
+                language = "go"
+        if language != "python":
+            logger.info(f"🔍 Auto-detected language: {language}")
+    return language
+
+
+def _run_go_cli(args, pipeline):
+    import dataclasses
+
+    from CORE.adapters.go_adapter import GoAdapter
+
+    logger.info(f"\n🟦 ACR-QA Go Adapter — analyzing {args.target_dir}")
+    logger.info("=" * 50)
+    go_adapter = GoAdapter(target_dir=args.target_dir)
+    tools_ok = go_adapter.check_tools_available()
+    logger.info(
+        f"      gosec: {'✓' if tools_ok['gosec'] else '✗'}  staticcheck: {'✓' if tools_ok['staticcheck'] else '✗'}"
+    )
+    results = go_adapter.run_tools()
+    for err in results.get("errors", []):
+        logger.info(f"      ⚠ {err}")
+    findings_obj = go_adapter.get_all_findings(results)
+    findings = [dataclasses.asdict(f) if hasattr(f, "__dataclass_fields__") else vars(f) for f in findings_obj]
+    for f in findings:
+        f.setdefault("canonical_rule_id", f.get("rule_id", "UNKNOWN"))
+        f.setdefault("canonical_severity", f.get("severity", "low"))
+        f.setdefault("file_path", f.get("file", ""))
+        f.setdefault("line_number", f.get("line", 0))
+    logger.info(f"      ✓ {len(findings)} findings from Go tools")
+
+    # Save to findings.json (legacy) + per-PID file (concurrency-safe).
+    output_path = Path("DATA/outputs")
+    output_path.mkdir(parents=True, exist_ok=True)
+    import json as _json
+    import os as _os
+
+    with open(output_path / "findings.json", "w") as _fp:
+        _json.dump(findings, _fp, indent=2, default=str)
+    with open(output_path / f"findings_pid{_os.getpid()}.json", "w") as _fp:
+        _json.dump(findings, _fp, indent=2, default=str)
+
+    if args.json_output:
+        import sys as _sys
+
+        _sys.stdout.write(_json.dumps(findings, indent=2, default=str))
+        _sys.stdout.flush()
+    else:
+        # Print findings summary
+        high_f = [f for f in findings if f.get("canonical_severity") == "high"]
+        medium_f = [f for f in findings if f.get("canonical_severity") == "medium"]
+        low_f = [f for f in findings if f.get("canonical_severity") == "low"]
+        logger.info(f"\n  🔴 High: {len(high_f)}  🟡 Medium: {len(medium_f)}  🟢 Low: {len(low_f)}")
+        logger.info("\n  Top findings:")
+        for f in sorted(
+            findings, key=lambda x: {"high": 0, "medium": 1, "low": 2}.get(x.get("canonical_severity", "low"), 2)
+        )[:10]:
+            logger.info(
+                f"    [{f.get('canonical_severity','?').upper()}] {f.get('canonical_rule_id')} — {f.get('file_path','').split('/')[-1]}:{f.get('line_number',0)} — {f.get('message','')[:60]}"
+            )
+
+    # Quality Gate for Go
+    from CORE.engines.quality_gate import QualityGate
+
+    gate = QualityGate(config=pipeline.config)
+    gate_result = gate.evaluate(findings)
+    if not args.json_output:
+        gate.print_report(gate_result)
+
+    if args.run_id_file:
+        run_id = pipeline.db.create_analysis_run(repo_name=args.repo_name, pr_number=args.pr_number)
+        for finding in findings:
+            pipeline.db.insert_finding(run_id, finding)
+        pipeline.db.complete_analysis_run(run_id, len(findings))
+        _publish_run_id(args.run_id_file, run_id)
+
+    if gate.should_block(gate_result):
+        logger.error("\n❌ Exiting with code 1 (quality gate failed)")
+        sys.exit(1)
+    return
+
+
+def _run_js_cli(args, pipeline):
+    run_id = pipeline.run_js(
+        repo_name=args.repo_name,
+        pr_number=args.pr_number,
+        limit=args.limit if args.ai else 0,
+        rich_output=args.rich,
+    )
+    if args.json_output and run_id:
+        # Per-PID path avoids collisions when scans run concurrently
+        import os as _os
+
+        per_run_path = Path(f"DATA/outputs/findings_pid{_os.getpid()}.json")
+        findings_path = per_run_path if per_run_path.exists() else Path("DATA/outputs/findings.json")
+        if findings_path.exists():
+            with open(findings_path) as fp:  # NOSONAR
+                import sys as _sys
+
+                _sys.stdout.write(fp.read())
+                _sys.stdout.flush()
+        else:
+            logger.info("[]")
+    _publish_run_id(args.run_id_file, run_id)
+    if run_id and hasattr(pipeline, "_gate_passed") and not pipeline._gate_passed:
+        logger.error("\n❌ Exiting with code 1 (quality gate failed)")
+        sys.exit(1)
+    return
+
+
+def _restrict_ai_diff(args, files):
+    # --ai-code-diff: restrict files to those touched by AI assistants
+    if getattr(args, "ai_code_diff", False):
+        try:
+            from CORE.engines.ai_code_diff import AiCodeDiffFilter
+
+            ai_filter = AiCodeDiffFilter(repo_dir=args.target_dir)
+            ai_files = ai_filter.get_ai_touched_files()
+            summary = ai_filter.summary()
+            if ai_files:
+                logger.info(f"🤖 AI-code diff mode: {summary['ai_touched_count']} AI-touched file(s) detected")
+                for af in sorted(ai_files)[:10]:
+                    logger.info(f"   • {af}")
+                if len(ai_files) > 10:
+                    logger.info(f"   … and {len(ai_files) - 10} more")
+                files = sorted(ai_files) if files is None else [f for f in files if f in ai_files]
+            else:
+                logger.warning("🤖 AI-code diff mode: no AI-touched files detected — running full analysis")
+        except Exception as _acd_err:
+            logger.warning(f"AI-code diff detection skipped: {_acd_err}")
+    return files
+
+
+def _emit_scan_outputs(args, run_id):
     # --json: dump findings as JSON to stdout (pipe-friendly, for JS consumers)
     if args.json_output:
         # Per-PID path avoids collisions when scans run concurrently
@@ -1702,13 +1696,6 @@ def main():
             if fixes:
                 results = apply_fixes(fixes)
                 logger.info(f"Auto-fix applied {len(fixes)} fixes across {len(results)} files")
-
-    _publish_run_id(args.run_id_file, run_id)
-
-    # Exit with non-zero code if quality gate failed
-    if run_id and hasattr(pipeline, "_gate_passed") and not pipeline._gate_passed:
-        logger.error("\n❌ Exiting with code 1 (quality gate failed)")
-        sys.exit(1)
 
 
 if __name__ == "__main__":

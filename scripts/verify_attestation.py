@@ -19,16 +19,54 @@ def fingerprint(value: str) -> str:
     return value.lower()
 
 
-def main() -> int:
+def trusted_pins(args):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
 
-    from CORE.engines.attestation import (
-        AttestationEngine,
-        findings_fingerprint,
-        load_bundle_from_db,
-        public_key_fingerprint,
-    )
+    from CORE.engines.attestation import public_key_fingerprint
+
+    pins = {}
+    if args.fingerprint:
+        pins["ECDSA-P256"] = args.fingerprint
+    if args.public_key:
+        key = serialization.load_pem_public_key(args.public_key.read_bytes())
+        if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(key.curve, ec.SECP256R1):
+            raise ValueError("--public-key must be ECDSA P-256")
+        expected = public_key_fingerprint(key)
+        if args.fingerprint and args.fingerprint != expected:
+            raise ValueError("--public-key and --fingerprint disagree")
+        pins["ECDSA-P256"] = expected
+    if args.dilithium_fingerprint:
+        pins["Dilithium3"] = args.dilithium_fingerprint
+    return pins
+
+
+def verify_artifacts(args, attestation):
+    from CORE.engines.attestation import findings_fingerprint
+
+    predicate = attestation.get("predicate", {})
+    if args.findings:
+        findings = json.loads(args.findings.read_text())
+        if not isinstance(findings, list) or findings_fingerprint(findings) != predicate.get("findings_sha256"):
+            raise ValueError("Exported findings do not match the signed digest")
+    if args.sarif and hashlib.sha256(args.sarif.read_bytes()).hexdigest() != predicate.get("sarif_sha256"):
+        raise ValueError("SARIF report does not match the signed digest")
+    if args.image:
+        name, separator, digest = args.image.partition("@sha256:")
+        if not separator or attestation.get("subject") != {"name": name, "digest": {"sha256": digest}}:
+            raise ValueError("Image reference does not match the signed subject")
+    return predicate
+
+
+def report_verification_error(args, reason):
+    if args.json:
+        print(json.dumps({"valid": False, "error": str(reason)}))
+    else:
+        print(str(reason), file=sys.stderr)
+
+
+def main() -> int:
+    from CORE.engines.attestation import AttestationEngine, load_bundle_from_db
 
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
@@ -44,19 +82,7 @@ def main() -> int:
     args = parser.parse_args()
 
     try:
-        pins = {}
-        if args.fingerprint:
-            pins["ECDSA-P256"] = args.fingerprint
-        if args.public_key:
-            key = serialization.load_pem_public_key(args.public_key.read_bytes())
-            if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(key.curve, ec.SECP256R1):
-                raise ValueError("--public-key must be ECDSA P-256")
-            expected = public_key_fingerprint(key)
-            if args.fingerprint and args.fingerprint != expected:
-                raise ValueError("--public-key and --fingerprint disagree")
-            pins["ECDSA-P256"] = expected
-        if args.dilithium_fingerprint:
-            pins["Dilithium3"] = args.dilithium_fingerprint
+        pins = trusted_pins(args)
 
         if args.bundle:
             bundle = json.loads(args.bundle.read_text())
@@ -72,17 +98,7 @@ def main() -> int:
         if not AttestationEngine().verify(bundle, fingerprints=pins):
             raise ValueError("Signature invalid, required signature missing, or signing key does not match the pin")
 
-        predicate = bundle["attestation"].get("predicate", {})
-        if args.findings:
-            findings = json.loads(args.findings.read_text())
-            if not isinstance(findings, list) or findings_fingerprint(findings) != predicate.get("findings_sha256"):
-                raise ValueError("Exported findings do not match the signed digest")
-        if args.sarif and hashlib.sha256(args.sarif.read_bytes()).hexdigest() != predicate.get("sarif_sha256"):
-            raise ValueError("SARIF report does not match the signed digest")
-        if args.image:
-            name, separator, digest = args.image.partition("@sha256:")
-            if not separator or bundle["attestation"].get("subject") != {"name": name, "digest": {"sha256": digest}}:
-                raise ValueError("Image reference does not match the signed subject")
+        predicate = verify_artifacts(args, bundle["attestation"])
         algorithms = [entry["algorithm"] for entry in bundle["signatures"]]
         result = {
             **predicate,
@@ -97,11 +113,11 @@ def main() -> int:
         else:
             print("Attestation valid" + (f" against pinned {', '.join(sorted(pins))}" if pins else ""))
         return 0
+    except ValueError as exc:
+        report_verification_error(args, exc)
+        return 1
     except Exception as exc:
-        if args.json:
-            print(json.dumps({"valid": False, "error": str(exc)}))
-        else:
-            print(str(exc), file=sys.stderr)
+        report_verification_error(args, f"Could not read or validate the attestation ({type(exc).__name__})")
         return 1
 
 

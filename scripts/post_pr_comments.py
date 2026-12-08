@@ -153,6 +153,97 @@ def format_inline_comment(finding, *, include_suggestion=True):
     return base_comment
 
 
+def _append_verified_findings(lines, verified):
+    # EXPLOIT-VERIFIED findings first (the detonation traces)
+    if verified:
+        lines.append("---")
+        lines.append("")
+        lines.append("### 💥 Exploit-Proven Findings — Detonation Traces")
+        lines.append("")
+        for i, finding in enumerate(verified, 1):
+            lines.append(
+                f"#### {i}. `{finding['canonical_rule_id']}` in `{clean_file_path(finding.get('file_path', ''))}:{finding.get('line_number', '?')}`"
+            )
+            lines.append("")
+            lines.append(f"> {finding['message']}")
+            lines.append("")
+            # The detonation trace
+            trace = format_detonation_trace(finding)
+            if trace:
+                lines.append(trace)
+            # Verified fix if available
+            fix_trace = format_verified_fix_trace(finding)
+            if fix_trace:
+                lines.append(fix_trace)
+            explanation = finding.get("explanation_text")
+            if explanation:
+                lines.append("<details><summary>AI Explanation</summary>")
+                lines.append("")
+                lines.append(explanation)
+                lines.append("")
+                lines.append("</details>")
+                lines.append("")
+            lines.append("---")
+            lines.append("")
+
+
+def _append_high_findings(lines, high_findings):
+    # Non-verified HIGH severity findings
+    non_verified_high = [f for f in high_findings if f.get("exploit_tier") != "verified-exploitable"]
+    if non_verified_high:
+        lines.append("---")
+        lines.append("")
+        lines.append("### 🔴 High Severity (Pattern-Detected)")
+        lines.append("**⚠️ These issues should be addressed immediately**")
+        lines.append("")
+
+        for i, finding in enumerate(non_verified_high, 1):
+            lines.append(f"#### {i}. {finding['canonical_rule_id']} - {finding.get('category', 'security')}")
+            lines.append("")
+            clean_path = clean_file_path(finding.get("file_path", ""))
+            lines.append(f"**📍 Location:** `{clean_path}:{finding.get('line_number', '?')}`")
+            lines.append("")
+            lines.append("**📝 Issue:**")
+            lines.append(f"> {finding['message']}")
+            lines.append("")
+
+            explanation = finding.get("explanation_text")
+            if explanation:
+                lines.append("**💡 AI Explanation:**")
+                lines.append("")
+                lines.append(explanation)
+                lines.append("")
+
+            lines.append("---")
+            lines.append("")
+
+
+def _append_medium_findings(lines, medium_findings):
+    # MEDIUM severity findings (show first 5)
+    if medium_findings:
+        lines.append("### 🟡 Medium Priority Issues")
+        lines.append("")
+
+        to_show = medium_findings[:5]
+        for i, finding in enumerate(to_show, 1):
+            lines.append(f"#### {i}. {finding['canonical_rule_id']}")
+            lines.append(f"**Location:** `{clean_file_path(finding['file_path'])}:{finding['line_number']}`")
+            lines.append(f"**Message:** {finding['message']}")
+
+            explanation = finding.get("explanation_text")
+            if explanation:
+                # Truncate long explanations
+                truncated = explanation[:200] + "..." if len(explanation) > 200 else explanation
+                lines.append(f"**Explanation:** {truncated}")
+
+            lines.append("")
+
+        if len(medium_findings) > 5:
+            remaining = len(medium_findings) - 5
+            lines.append(f"*... and {remaining} more medium-priority issues*")
+            lines.append("")
+
+
 def format_pr_comment(findings):
     """
     Format findings as a single PR comment with severity sections
@@ -214,90 +305,11 @@ def format_pr_comment(findings):
     lines.append(f"| 🟢 Low | {low_count} | |")
     lines.append("")
 
-    # EXPLOIT-VERIFIED findings first (the detonation traces)
-    if verified:
-        lines.append("---")
-        lines.append("")
-        lines.append("### 💥 Exploit-Proven Findings — Detonation Traces")
-        lines.append("")
-        for i, finding in enumerate(verified, 1):
-            lines.append(
-                f"#### {i}. `{finding['canonical_rule_id']}` in `{clean_file_path(finding.get('file_path', ''))}:{finding.get('line_number', '?')}`"
-            )
-            lines.append("")
-            lines.append(f"> {finding['message']}")
-            lines.append("")
-            # The detonation trace
-            trace = format_detonation_trace(finding)
-            if trace:
-                lines.append(trace)
-            # Verified fix if available
-            fix_trace = format_verified_fix_trace(finding)
-            if fix_trace:
-                lines.append(fix_trace)
-            explanation = finding.get("explanation_text")
-            if explanation:
-                lines.append("<details><summary>AI Explanation</summary>")
-                lines.append("")
-                lines.append(explanation)
-                lines.append("")
-                lines.append("</details>")
-                lines.append("")
-            lines.append("---")
-            lines.append("")
+    _append_verified_findings(lines, verified)
 
-    # Non-verified HIGH severity findings
-    non_verified_high = [f for f in by_severity["high"] if f.get("exploit_tier") != "verified-exploitable"]
-    if non_verified_high:
-        lines.append("---")
-        lines.append("")
-        lines.append("### 🔴 High Severity (Pattern-Detected)")
-        lines.append("**⚠️ These issues should be addressed immediately**")
-        lines.append("")
+    _append_high_findings(lines, by_severity["high"])
 
-        for i, finding in enumerate(non_verified_high, 1):
-            lines.append(f"#### {i}. {finding['canonical_rule_id']} - {finding.get('category', 'security')}")
-            lines.append("")
-            clean_path = clean_file_path(finding.get("file_path", ""))
-            lines.append(f"**📍 Location:** `{clean_path}:{finding.get('line_number', '?')}`")
-            lines.append("")
-            lines.append("**📝 Issue:**")
-            lines.append(f"> {finding['message']}")
-            lines.append("")
-
-            explanation = finding.get("explanation_text")
-            if explanation:
-                lines.append("**💡 AI Explanation:**")
-                lines.append("")
-                lines.append(explanation)
-                lines.append("")
-
-            lines.append("---")
-            lines.append("")
-
-    # MEDIUM severity findings (show first 5)
-    if by_severity["medium"]:
-        lines.append("### 🟡 Medium Priority Issues")
-        lines.append("")
-
-        to_show = by_severity["medium"][:5]
-        for i, finding in enumerate(to_show, 1):
-            lines.append(f"#### {i}. {finding['canonical_rule_id']}")
-            lines.append(f"**Location:** `{clean_file_path(finding['file_path'])}:{finding['line_number']}`")
-            lines.append(f"**Message:** {finding['message']}")
-
-            explanation = finding.get("explanation_text")
-            if explanation:
-                # Truncate long explanations
-                truncated = explanation[:200] + "..." if len(explanation) > 200 else explanation
-                lines.append(f"**Explanation:** {truncated}")
-
-            lines.append("")
-
-        if len(by_severity["medium"]) > 5:
-            remaining = len(by_severity["medium"]) - 5
-            lines.append(f"*... and {remaining} more medium-priority issues*")
-            lines.append("")
+    _append_medium_findings(lines, by_severity["medium"])
 
     # LOW severity summary
     if by_severity["low"]:
@@ -384,7 +396,7 @@ def main():
     parser.add_argument("--repo", required=True, help="Repository name (user/repo)")
     parser.add_argument("--pr-number", type=int, required=True, help="Pull request number")
     parser.add_argument("--run-id", type=int, help="Analysis run ID")
-    parser.add_argument("--run-id-file", help="File containing run ID")
+    parser.add_argument("--run-id-file", type=Path, help="File containing run ID")
     parser.add_argument("--head-sha", help="Commit that was scanned for this pull request")
 
     args = parser.parse_args()
@@ -393,8 +405,7 @@ def main():
     run_id = args.run_id
     if not run_id and args.run_id_file:
         try:
-            with open(args.run_id_file) as f:
-                run_id = int(f.read().strip())
+            run_id = int(args.run_id_file.read_text().strip())
         except (OSError, ValueError):
             logger.warning("No valid scan run ID in %s", args.run_id_file)
             return

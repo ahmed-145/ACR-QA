@@ -43,7 +43,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ai = ["sentence-transformers>=2.7.0", "torch>=2.2.0"]
-dev = ["pytest>=8.2.0", "ruff>=0.6.0", "mypy>=1.10.0"]
+dev = ["pytest>=8.2.0", "ruff>=0.6.0", "mypy>=1.10.0", "defusedxml>=0.7.1"]
 
 [project.scripts]
 acrqa = "CORE.main:main"

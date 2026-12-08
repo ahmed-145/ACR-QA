@@ -2,6 +2,7 @@
 """Require a completed scan and its persisted findings before passing the PR gate."""
 
 import argparse
+import logging
 import sys
 from pathlib import Path
 
@@ -48,7 +49,8 @@ def main():
         run_id = int(args.run_id_file.read_text().strip())
         count = count_confirmed(Database(), run_id, args.repo, args.pr_number)
     except Exception as exc:
-        print(f"::error title=ACR-QA Merge Gate::Unable to verify scan evidence: {exc}", file=sys.stderr)
+        logging.error("Unable to verify scan evidence: %s", exc)
+        print("::error title=ACR-QA Merge Gate::Unable to verify scan evidence.", file=sys.stderr)
         return 1
     if count:
         print(f"::error title=ACR-QA Merge Gate::{count} Confirmed Tier finding(s) must be fixed before merge.")

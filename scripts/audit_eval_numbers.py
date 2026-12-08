@@ -21,15 +21,16 @@ import argparse
 import base64
 import hashlib
 import json
+import logging
 import re
 import subprocess
 import sys
 from dataclasses import dataclass, field
 from difflib import unified_diff
 from pathlib import Path
-from xml.etree import ElementTree
 
 from build_readme_tables import update_readme
+from defusedxml import ElementTree
 
 ROOT = Path(__file__).parent.parent
 EVALUATION_MD = ROOT / "docs" / "evaluation" / "EVALUATION.md"
@@ -384,7 +385,7 @@ def print_report(claims: list[Claim]) -> int:
     if failed:
         print(f"  {RED}Failed: {len(failed)} — see above for drift details{RESET}")
         print()
-        print(f"{YELLOW}Action required:{RESET} update EVALUATION.md to match source data,")
+        print(f"{YELLOW}Action required:{RESET}", "update EVALUATION.md to match source data,")
         print("or update source data and re-run. Do NOT hand-edit to match —")
         print("fix the underlying discrepancy.")
         return 1
@@ -491,7 +492,7 @@ def audit_readme(coverage_report: Path | None, *, write: bool) -> int:
     original = path.read_text()
     expected = update_readme(original)
     for pattern, line in replacements.items():
-        expected, matched = re.subn(pattern, lambda _: line, expected, flags=re.MULTILINE)
+        expected, matched = re.subn(pattern, lambda _, replacement=line: replacement, expected, flags=re.MULTILINE)
         if matched != 1:
             print(f"README claim missing or duplicated. Expected one occurrence of: {line}")
             return 1
@@ -540,7 +541,7 @@ def main() -> None:
     try:
         readme_rc = audit_readme(args.coverage_report, write=args.write_readme)
     except (OSError, ValueError, ElementTree.ParseError) as exc:
-        print(f"README audit failed: {exc}", file=sys.stderr)
+        logging.error("README audit failed: %s", exc)
         sys.exit(2)
     sys.exit(max(rc, readme_rc))
 
