@@ -14,7 +14,7 @@
 [![SLSA](https://img.shields.io/badge/SLSA-Level%203-blueviolet)](https://slsa.dev/)
 [![Signed](https://img.shields.io/badge/Cosign-signed-green?logo=sigstore&logoColor=white)](./.github/workflows/sign-images.yml)
 [![Self-Scan](https://img.shields.io/badge/Self--Scan-0%20critical-22c55e)](./.github/workflows/self-scan.yml)
-[![Tests](https://img.shields.io/badge/Tests-3142-22c55e?logo=pytest&logoColor=white)](./TESTS/)
+[![Tests](https://img.shields.io/badge/Tests-3149-22c55e?logo=pytest&logoColor=white)](./TESTS/)
 [![Coverage](https://img.shields.io/badge/CI%20coverage%20floor-80%25-22c55e)](./.github/workflows/tests.yml)
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-3776ab?logo=python&logoColor=white)](https://www.python.org/)
@@ -191,7 +191,7 @@ See the [Confirmed Tier evaluation](docs/evaluation/CONFIRMED_TIER.md) and
 **Optional `--llm` augmentation** adds a *gated* LLM pass on top of the deterministic core (off by
 default — the headline numbers above are pure-deterministic).
 
-**At a glance:** **3,142 Python tests collected** · **80% CI coverage floor** ·
+**At a glance:** **3,149 Python tests collected** · **80% CI coverage floor** ·
 [Pre-registered CVE results](docs/evaluation/CVE_RECALL.md) · ECDSA-P256 signed attestations ·
 Verified Remediation
 

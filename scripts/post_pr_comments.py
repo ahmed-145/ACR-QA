@@ -7,12 +7,13 @@ Sorted by severity: HIGH → MEDIUM → LOW
 import argparse
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from github import Github
+from github import Github, GithubException
 
 from CORE import __version__
 from DATABASE.database import Database
@@ -115,7 +116,7 @@ def format_verified_fix_trace(finding: dict) -> str:
     return "\n".join(lines)
 
 
-def format_inline_comment(finding):
+def format_inline_comment(finding, *, include_suggestion=True):
     """Format a single finding into a short inline comment"""
     sev = finding.get("canonical_severity", "low")
     emoji = format_severity_emoji(sev)
@@ -145,7 +146,7 @@ def format_inline_comment(finding):
         base_comment += "\n" + fix_trace
 
     fix_code = finding.get("fix_code")
-    if fix_code and not finding.get("fix_verified"):
+    if include_suggestion and fix_code and not finding.get("fix_verified"):
         suggestion = f"\n```suggestion\n{fix_code.strip()}\n```\n"
         return base_comment + "\n" + suggestion
 
@@ -317,47 +318,64 @@ def format_pr_comment(findings):
     return "\n".join(lines)
 
 
-def post_to_github(repo_name, pr_number, findings, summary_body, github_token):
-    """
-    Post comment to GitHub PR as an inline review
+def current_diff_lines(patch):
+    """Return line numbers on the right side of the displayed diff hunks."""
+    lines = []
+    right = None
+    for row in (patch or "").split("\n"):
+        if row.startswith("@@"):
+            hunk = re.match(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", row)
+            right = int(hunk[1]) if hunk and hunk[2] != "0" else None
+        elif right is not None and row.startswith((" ", "+")):
+            lines.append(right)
+            right += 1
+    return lines
 
-    Args:
-        repo_name: Repository name (e.g., "user/repo")
-        pr_number: Pull request number
-        findings: List of finding dicts
-        summary_body: Markdown text for the overall review body
-        github_token: GitHub API token
-    """
+
+def post_to_github(repo_name, pr_number, findings, summary_body, github_token, *, head_sha=None):
+    """Post one review with valid inline anchors, or one summary if placement fails."""
     try:
-        g = Github(github_token)
-        repo = g.get_repo(repo_name)
+        repo = Github(github_token).get_repo(repo_name)
         pr = repo.get_pull(pr_number)
-
-        # Get high findings for inline comments
-        high_findings = [f for f in findings if f.get("canonical_severity", "low") == "high"]
-
-        review_comments = []
-        for finding in high_findings:
+        high_findings = [f for f in findings if f.get("canonical_severity") == "high"]
+        comments = []
+        if high_findings and (head_sha is None or head_sha == pr.head.sha):
             try:
-                line_no = int(finding["line_number"])
-            except (ValueError, TypeError):
-                continue
+                lines_by_path = {file.filename: current_diff_lines(file.patch) for file in pr.get_files()}
+                for finding in high_findings:
+                    path = clean_file_path(finding.get("file_path", ""))
+                    try:
+                        line = int(finding.get("line_number"))
+                    except (ValueError, TypeError):
+                        continue
+                    lines = lines_by_path.get(path)
+                    if not lines or line < 1:
+                        continue
+                    anchor = min(lines, key=lambda candidate: (abs(candidate - line), candidate))
+                    body = format_inline_comment(finding, include_suggestion=anchor == line)
+                    if anchor != line:
+                        body = f"Finding reported at `{path}:{line}`.\n\n{body}"
+                    comments.append({"path": path, "line": anchor, "side": "RIGHT", "body": body})
+            except GithubException as exc:
+                logger.warning("Could not read the PR diff (HTTP %s). Posting a summary.", exc.status)
+                comments = []
 
-            review_comments.append(
-                {"path": clean_file_path(finding["file_path"]), "line": line_no, "body": format_inline_comment(finding)}
-            )
+        if comments:
+            try:
+                commit = repo.get_commit(head_sha or pr.head.sha)
+                pr.create_review(commit=commit, body=summary_body, event="COMMENT", comments=comments)
+                logger.info("Posted review to PR #%s with %s inline comments", pr_number, len(comments))
+                return True
+            except GithubException as exc:
+                if exc.status != 422:
+                    raise
+                logger.warning("GitHub rejected the inline anchors. Posting a summary.")
 
-        # Post review comment
-        commits = pr.get_commits()
-        last_commit = commits[commits.totalCount - 1]
-
-        pr.create_review(commit=last_commit, body=summary_body, event="COMMENT", comments=review_comments)
-
-        logger.info(f"✅ Posted review to PR #{pr_number} with {len(review_comments)} inline comments")
+        pr.create_issue_comment(summary_body)
+        logger.info("Posted summary to PR #%s", pr_number)
         return True
-
-    except Exception as e:
-        logger.error(f"❌ Failed to post comment: {e}")
+    except Exception as exc:
+        logger.warning("Could not post PR feedback: %s", exc)
         return False
 
 
@@ -367,6 +385,7 @@ def main():
     parser.add_argument("--pr-number", type=int, required=True, help="Pull request number")
     parser.add_argument("--run-id", type=int, help="Analysis run ID")
     parser.add_argument("--run-id-file", help="File containing run ID")
+    parser.add_argument("--head-sha", help="Commit that was scanned for this pull request")
 
     args = parser.parse_args()
 
@@ -376,8 +395,9 @@ def main():
         try:
             with open(args.run_id_file) as f:
                 run_id = int(f.read().strip())
-        except:
-            pass
+        except (OSError, ValueError):
+            logger.warning("No valid scan run ID in %s", args.run_id_file)
+            return
 
     if not run_id:
         # Get latest run
@@ -408,12 +428,7 @@ def main():
         logger.error("❌ GITHUB_TOKEN not set")
         sys.exit(1)
 
-    success = post_to_github(args.repo, args.pr_number, findings, comment, github_token)
-
-    if success:
-        logger.info("✅ PR comment posted successfully")
-    else:
-        sys.exit(1)
+    post_to_github(args.repo, args.pr_number, findings, comment, github_token, head_sha=args.head_sha)
 
 
 if __name__ == "__main__":

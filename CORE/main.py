@@ -1302,6 +1302,13 @@ def get_diff_files(base_branch: str = "main") -> list:
         return []
 
 
+def _publish_run_id(path: Path | None, run_id: int | None) -> None:
+    if path is not None:
+        if not isinstance(run_id, int) or run_id < 1:
+            raise SystemExit("A durable scan run is required to publish a run ID")
+        path.write_text(f"{run_id}\n")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="ACR-QA v5.0.0rc2 Analysis Pipeline",
@@ -1315,6 +1322,7 @@ def main():
     parser.add_argument("--target-dir", default="samples/realistic-issues", help="Directory to analyze")
     parser.add_argument("--repo-name", default="local", help="Repository name")
     parser.add_argument("--standalone", action="store_true", help="Run without PostgreSQL persistence")
+    parser.add_argument("--run-id-file", type=Path, help="Write the completed database run ID to this file")
     parser.add_argument("--pr-number", type=int, help="Pull request number")
     parser.add_argument("--limit", type=int, default=None, help="Limit explanations (for speed)")
     parser.add_argument(
@@ -1553,6 +1561,13 @@ def main():
         if not args.json_output:
             gate.print_report(gate_result)
 
+        if args.run_id_file:
+            run_id = pipeline.db.create_analysis_run(repo_name=args.repo_name, pr_number=args.pr_number)
+            for finding in findings:
+                pipeline.db.insert_finding(run_id, finding)
+            pipeline.db.complete_analysis_run(run_id, len(findings))
+            _publish_run_id(args.run_id_file, run_id)
+
         if gate.should_block(gate_result):
             logger.error("\n❌ Exiting with code 1 (quality gate failed)")
             sys.exit(1)
@@ -1579,6 +1594,7 @@ def main():
                     _sys.stdout.flush()
             else:
                 logger.info("[]")
+        _publish_run_id(args.run_id_file, run_id)
         if run_id and hasattr(pipeline, "_gate_passed") and not pipeline._gate_passed:
             logger.error("\n❌ Exiting with code 1 (quality gate failed)")
             sys.exit(1)
@@ -1686,6 +1702,8 @@ def main():
             if fixes:
                 results = apply_fixes(fixes)
                 logger.info(f"Auto-fix applied {len(fixes)} fixes across {len(results)} files")
+
+    _publish_run_id(args.run_id_file, run_id)
 
     # Exit with non-zero code if quality gate failed
     if run_id and hasattr(pipeline, "_gate_passed") and not pipeline._gate_passed:
