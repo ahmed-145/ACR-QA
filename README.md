@@ -1,20 +1,22 @@
 <div align="center">
 
 # ACR-QA
-### The Trust Layer for AI-Written Code
+### Deterministic security analysis for AI-written code — no LLM, no hallucinations
 
-*Auto-block merges you can trust — every Confirmed finding is exploit-verified and cryptographically attested.*
+<!-- BEGIN REALVULN HEADLINE -->
+*Deterministic security analysis at $0 in model fees, with identical static findings on repeated runs and 53.0% RealVuln recall on 16 held-out repositories.*
+<!-- END REALVULN HEADLINE -->
 
 [![CI Tests](https://github.com/ahmed-145/ACR-QA/actions/workflows/tests.yml/badge.svg)](https://github.com/ahmed-145/ACR-QA/actions/workflows/tests.yml)
+[![RealVuln](https://img.shields.io/badge/RealVuln-deterministic%20scans-22c55e)](./docs/evaluation/REALVULN_PURE_STATIC_2026_06_22.md)
+[![Deterministic](https://img.shields.io/badge/Deterministic-100%25%20reproducible-blue)](./TESTS/test_static_scanner_determinism.py)
 [![Confirmed Precision](https://img.shields.io/badge/Confirmed%20Precision-96.4%25-22c55e)](./docs/evaluation/CONFIRMED_TIER.md)
-[![CVE Recall](https://img.shields.io/badge/CVE%20Recall-100%25%20(8%2F8)-22c55e)](./docs/evaluation/CVE_RECALL.md)
-[![F1 vs Bandit+Semgrep](https://img.shields.io/badge/F1-98.2%25%20vs%2021.8%25%2F45.7%25-22c55e)](./docs/evaluation/HEAD_TO_HEAD_BENCHMARK.md)
 [![SLSA](https://img.shields.io/badge/SLSA-Level%203-blueviolet)](https://slsa.dev/)
 [![Signed](https://img.shields.io/badge/Cosign-signed-green?logo=sigstore&logoColor=white)](./.github/workflows/sign-images.yml)
 [![Self-Scan](https://img.shields.io/badge/Self--Scan-0%20critical-22c55e)](./.github/workflows/self-scan.yml)
-[![Tests](https://img.shields.io/badge/Tests-3017%20passing-22c55e?logo=pytest&logoColor=white)](./TESTS/)
-[![Coverage](https://img.shields.io/badge/CORE%20coverage-88%25-22c55e)](./TESTS/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Tests](https://img.shields.io/badge/Tests-3149-22c55e?logo=pytest&logoColor=white)](./TESTS/)
+[![Coverage](https://img.shields.io/badge/CI%20coverage%20floor-80%25-22c55e)](./.github/workflows/tests.yml)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/ahmed-145/ACR-QA?quickstart=1)
@@ -23,9 +25,26 @@
 
 ---
 
-> **One line:** ACR-QA turns a noisy pile of scanner output into a small set of findings it can
-> *prove* are real — by firing a live exploit in a sandbox and signing the result — so you can
-> auto-block merges on **96.4%-precision, 100%-CVE-recall** evidence instead of guesses.
+## Try it in 60 seconds
+
+Run from a checkout with Docker and Make. The image needs a release built with the demo included.
+
+```sh
+make demo-local
+```
+
+With Docker alone, run `docker run --rm --network none ghcr.io/ahmed-145/acrqa:latest python scripts/demo_local.py`.
+
+```text
+SARIF findings: 5
+SQL finding: SECURITY-027 samples/local-scan/lookup.py:5
+Confirmed Tier: SECURITY-001 samples/local-scan/lookup.py:9 (static gates passed)
+Attestation valid against pinned ECDSA-P256 demo key
+```
+
+The demo runs a static scan without PostgreSQL, Redis, Celery, or live exploit verification.
+It checks the parameterized control and verifies the findings attestation using a key generated
+for that run. Docker downloads the image on first use, then runs the scan with networking disabled.
 
 ## The Problem
 
@@ -45,36 +64,42 @@ only question that matters at merge time: *is this finding real enough to block 
 1,942 raw findings   →   30–70% are noise (industry baseline)
   219 security-tier  →   filtered by canonical rule set
   151 + taint gate   →   only findings with HTTP-source confirmation
-   55 Confirmed Tier →   96.4% precision · 100% CVE recall · exploit-verified
+   55 Confirmed Tier
 ```
 
-The **55 Confirmed findings** are the product: turn them on as a required GitHub status check. The
-other ~1,887 stay visible, searchable, and fixable — they just don't block your merge.
+Confirmed Tier findings fail the GitHub Actions **Analyze Pull Request** check, which GitHub
+requires before a PR can merge into this repository’s `main` branch.
 
 ## The Proof — three reasons to trust it
 
-**1. Exploit verification — "we don't report it unless we can show it firing."**
-For every Confirmed finding, ACR-QA spins up an ephemeral Docker sandbox and fires a real payload:
+**1. Sandbox verification**
 
-| Finding | Payload | Result |
-|---------|---------|--------|
-| SQL injection | `' OR 1=1 --` | Leaked rows confirmed |
-| Command injection | `; echo EXPLOITED` | Blind exec confirmed |
-| SSTI (Jinja2) | `{{7*7}}` | Response contains `49` |
+The pipeline can collect exploitability evidence for selected findings in an isolated Docker
+sandbox. Its verdict is `verified-exploitable`, `verified-unexploitable`, or `unverified`.
+Confirmed Tier classification applies the static gates below and records any available
+reachability evidence.
 
-Verdict is three-tier: `verified-exploitable` · `verified-unexploitable` · `unverified`. Only
-`verified-exploitable` enters the Confirmed Tier by default. 13 exploit categories supported.
+**2. Cryptographic attestation**
 
-**2. Cryptographic attestation — "you can prove this review happened."**
-Every scan verdict is **ECDSA-P256 signed**, logged to **Sigstore Rekor**, and ships **SLSA L3
-provenance** (plus a post-quantum CRYSTALS-Dilithium3 = FIPS-204 signature). One command verifies:
+A scan signature protects the signed summary and any recorded findings digest. Verification against
+a separately trusted key identifies the signer. Bundles carry an ECDSA-P256 signature and, when
+available, a Dilithium3 signature.
+
+Release CI signs the sample scan's findings and SARIF report and binds them to the exact
+container image digest. The signed bundle and reports are published with the release workflow run.
+
+Release signing key fingerprint `ebc176f89179dd98720a85a43b7fbfa3f67b13e937e77be2881e54c3b7ae3270` (SHA-256).
+
+See the [public key and verification commands](docs/attestation-key.md).
+
+The released **container image** is additionally **Cosign-signed with a Sigstore Rekor
+transparency-log entry** and ships **SLSA L3 provenance**:
 
 ```bash
-cosign verify-attestation --type custom ghcr.io/ahmed-145/acrqa:latest
-# → resolves on Rekor, shows signed finding count + timestamp
+cosign verify ghcr.io/ahmed-145/acrqa:latest
 ```
 
-**3. The Confirmed Tier — "96.4% of what we surface is real."** Four orthogonal gates, all must pass:
+**3. The Confirmed Tier** applies four gates.
 
 | Gate | What it checks |
 |------|---------------|
@@ -82,8 +107,6 @@ cosign verify-attestation --type custom ghcr.io/ahmed-145/acrqa:latest
 | **Rule set** | 22 curated rules with empirically ≥80% precision |
 | **Production code** | Excludes tests, migrations, docs, vendor |
 | **Tool confidence** | For Bandit: `issue_confidence == HIGH` (an *external*, non-tautological signal) |
-
-Conservative precision **96.4%** (95% CI [90.9%, 100%]) · F1 = **98.2%** vs Bandit 21.8% / Semgrep 45.7%.
 
 ---
 
@@ -105,12 +128,11 @@ named vanguard (all closed or paid) doesn't occupy.
 |--|:--:|:--:|:--:|:--:|
 | Exploit verification (Docker) | ❌ | ❌ | ❌ | ✅ |
 | Re-exploit to verify fix | ❌ | ❌ | ❌ | ✅ |
-| Cryptographic attestation (ECDSA + Rekor) | ❌ | ❌ | ❌ | ✅ |
+| Scan attestation (ECDSA) | ❌ | ❌ | ❌ | ✅ |
 | SLSA L3 provenance | ❌ | ❌ | ❌ | ✅ |
-| Confirmed Tier (auto-block) | ❌ | ❌ | ❌ | ✅ 96.4% |
-| LLM-augmented detection | partial | ❌ | ❌ | ✅ +5.2pp, gated |
+| Confirmed Tier (CI check) | ❌ | ❌ | ❌ | ✅ |
+| Optional gated LLM pass (deterministic by default) | partial | ❌ | ❌ | ✅ |
 | Self-hosted / $0 recurring | ❌ | ❌ | ❌ | ✅ |
-| RealVuln recall (2026 benchmark) | 17.4% F3 | 17.5% | — | **25%** full / **48%** detectable |
 
 ACR-QA integrates *with* Semgrep and Snyk (not against them) — it adds the verification and
 attestation layer their output is missing. Full pricing/positioning: [`docs/business/PRICING_POSITIONING.md`](docs/business/PRICING_POSITIONING.md).
@@ -119,33 +141,66 @@ attestation layer their output is missing. Full pricing/positioning: [`docs/busi
 
 ## Key Numbers (v5.0.0rc2)
 
-**Recall — three honest numbers across two corpora:**
+### RealVuln 2026
 
-| Number | Corpus | Meaning |
-|---|---|---|
-| **91.0%** | SecurityEval (single-file synthetic, n=89 detectable CWEs) | Algorithmic soundness on isolated patterns |
-| **48%** | RealVuln **detectable subset** (26 real Python apps, statically-feasible CWEs) | Real multi-file apps, static-ceiling recall |
-| **25.1%** | RealVuln **full corpus** (697 TPs incl. auth/CSRF/IDOR no SAST can detect) | Total honest recall |
+ACR-QA self-evaluated on the public RealVuln benchmark. These results are independent of the
+benchmark’s published leaderboard. ACR-QA produces the same static findings across repeated runs,
+with recall in the range of frontier
+agent benchmark results and $0 in model fees. The historical held-out set consisted of repositories
+excluded from detector tuning.
 
-On the **RealVuln 2026 leaderboard** (arXiv:2604.13764), ACR-QA's 25.1% beats every rule-based SAST
-tool — Semgrep CE 17.5%, Snyk 17.4%, SonarQube 6.5%. Agentic LLMs (Claude Sonnet ~50%) lead; the
-honest position is to name that gap and show the exploit-verification moat LLM-only tools lack.
-SecurityEval Youden J = 0.157 leads Bandit 0.090 and Semgrep 0.056.
+<!-- BEGIN REALVULN TABLES -->
+| ACR-QA evaluation snapshot | Repositories | Recall |
+|---|---:|---:|
+| Full set, published single run | 22 | 58.8% |
+| Held-out set, published single run | 16 | 53.0% |
 
-**Two operating points, one scan** — two points on the same PR curve, for different jobs:
+Each agent row uses its own shared set of repositories with three stored agent runs
+and one ACR-QA run. Stable share is the fraction of vulnerabilities detected by the
+agent in any run that it detected in all three.
 
-| Operating Point | TPR | FPR | Precision | Use Case |
-|---|:--:|:--:|:--:|---|
-| **Full output** (recall-first) | 91.0% | 75.3% | 54.7% | Developer triage; comprehensive review |
-| **Confirmed Tier** (precision-first) | ~30% | ~0% | **96.4%** | Auto-block merge gate; CI required check |
+| Agent scanner | Shared repos | ACR-QA recall | Min recall | Mean recall | Max recall | Stable share |
+|---|---:|---:|---:|---:|---:|---:|
+| gpt-5.5-agentic-v1 | 21 | 62.5% | 54.4% | 57.4% | 58.9% | 72.1% |
+| claude-opus-4-8-agentic-v1 | 22 | 61.3% | 50.5% | 51.5% | 52.1% | 75.0% |
+| claude-opus-4-6-agentic-v1 | 9 | 77.0% | 68.6% | 71.2% | 73.0% | 76.2% |
+| claude-sonnet-4-6-agentic-v1 | 13 | 63.4% | 51.7% | 53.7% | 55.0% | 76.4% |
+| gemini-3.1-pro-agentic-v1 | 21 | 61.4% | 49.6% | 52.6% | 58.0% | 63.0% |
+| deepseek-v4-pro-agentic-v1 | 18 | 55.6% | 48.7% | 49.7% | 51.3% | 65.5% |
+| kimi-k2.6-agentic-v1 | 11 | 72.0% | 63.8% | 68.1% | 75.9% | 59.5% |
+| glm-5-agentic-v1 | 12 | 66.3% | 51.5% | 51.9% | 52.3% | 61.8% |
+| grok-4.20-reasoning-agentic-v1 | 21 | 61.4% | 25.4% | 29.4% | 36.6% | 50.0% |
+| qwen-3.5-397b-agentic-v1 | 19 | 56.4% | 33.6% | 35.7% | 37.2% | 61.5% |
+<!-- END REALVULN TABLES -->
 
-**Optional `--llm` augmentation** adds a *gated* LLM pass on top of the deterministic core — held-out
-**+5.2pp recall at 89.5% precision** (LLM-alone is strictly worse; the union, after gating, wins).
-Every LLM finding still flows through exploit-verification. Details: [`docs/evaluation/PROTO_LLM_DETECTION.md`](docs/evaluation/PROTO_LLM_DETECTION.md).
+The published corpus results and stored-run comparisons use different snapshots. See the
+[benchmark methodology](docs/evaluation/REALVULN_PURE_STATIC_2026_06_22.md) and the
+[table generator](scripts/build_readme_tables.py).
 
-**At a glance:** **100%** CVE recall (8/8 pre-registered) · 9/10 OWASP Top 10 · **3,017 tests** at
-**88% CORE coverage** · 52 FastAPI endpoints · 327+ rule mappings · **0 critical** on self-scan ·
-**Verified Remediation** (`fix_verified=True` by live re-exploit + ECDSA signature).
+### Confirmed Tier — the precision operating point (adversarial corpus)
+
+**Confirmed Tier snapshot.** **96.4% precision** (95% CI [90.9%, 100.0%]) and **8/8** on the statically detectable CVE corpus.
+
+See the [Confirmed Tier evaluation](docs/evaluation/CONFIRMED_TIER.md) and
+[security-tier comparison with Bandit and Semgrep](docs/evaluation/HEAD_TO_HEAD_BENCHMARK.md).
+
+| Operating point | Use case |
+|---|---|
+| **Full output** | Developer triage and comprehensive review |
+| **Confirmed Tier** | High-precision CI check |
+
+**Optional `--llm` augmentation** adds a *gated* LLM pass on top of the deterministic core (off by
+default — the headline numbers above are pure-deterministic).
+
+**At a glance:** **3,149 Python tests collected** · **80% CI coverage floor** ·
+[Pre-registered CVE results](docs/evaluation/CVE_RECALL.md) · ECDSA-P256 signed attestations ·
+Verified Remediation
+
+[Verified CI run](https://github.com/ahmed-145/ACR-QA/actions/runs/48161578481) — 3,149 collected = 3,058 passed + 11 skipped + 80 deselected by the `slow`, `exploit`, and `smoke` filters.
+
+The coverage job excludes end-to-end tests,
+tests marked slow, exploit, or smoke, and source under `samples/local-scan/`. PR Code Review
+scans supported files changed in the PR and skips the standalone demo fixture.
 
 ---
 
@@ -160,7 +215,7 @@ breaks another.
 |-------|------:|---------|:----------:|
 | **Language Adapters** (run tools via subprocess) | 10 | ruff · bandit · semgrep · vulture · radon · jscpd (Py); ESLint · semgrep-js (JS/TS); gosec · staticcheck (Go) | ✅ |
 | **Core Pipeline** (normalise → score → gate) | 6 | `normalizer` · `severity_scorer` · `fingerprint` · `taint_analyzer` · `quality_gate` · `confirmed_tier` | ✅ |
-| **Trust & Verification** | 4 | `exploit_verifier` (Docker, 13 categories) · `verified_remediation` · `attestation` (ECDSA + Rekor) · `confidence_scorer` | ✅ per finding |
+| **Trust & Verification** | 4 | `exploit_verifier` (Docker, 13 categories) · `verified_remediation` · `attestation` (ECDSA) · `confidence_scorer` | ✅ per finding |
 | **AI Augmentation** (optional) | 9 | `explainer` · `llm_detector` · `ai_code_detector` · `ai_code_diff` · `path_feasibility` · `second_opinion` · `triage_agent` · `triage_memory` · `ollama_provider` | `--llm` flag |
 | **Supply Chain & SCA** | 6 | `sca_scanner` · `osv_offline` · `trivy_adapter` · `trufflehog_adapter` · `supply_chain` · `cbom_scanner` | ✅ |
 | **Smart Triage & Risk** | 6 | `risk_predictor` · `pr_risk` · `review_bottleneck` · `learned_suppression` · `autofix` · `time_travel` | ✅ |
@@ -186,7 +241,7 @@ C4Container
     }
 
     Container_Ext(groq, "Groq API", "LLM", "Llama 3.3-70b explanations · Llama 3.1-8b feasibility · free tier")
-    Container_Ext(gh, "GitHub / GitLab", "CI", "PR comments · SARIF upload · merge blocking")
+    Container_Ext(gh, "GitHub / GitLab", "CI", "PR comments · SARIF upload · CI checks")
 
     Rel(dev, cli, "runs analysis")
     Rel(cli, core, "invokes pipeline")
@@ -257,8 +312,9 @@ explanation; the model is given the rule text and cannot invent advice it can't 
 with varying temperature feed an N-gram-entropy consistency score; a second call (LLM4PFA) checks
 whether a HIGH finding's path is reachable in production.
 
-**Quality gate (`.acrqa.yml`).** `mode: block` fails CI (exit 1) and blocks the merge; per-repo rule
-disables, severity overrides, ignore-paths, and inline `# acr-qa:ignore` suppression are supported.
+**Quality check (`.acrqa.yml`).** `mode: block` causes CI to report a failure (exit 1) when thresholds
+are exceeded. Per-repository settings support rule disables, severity overrides, ignored paths,
+and inline `# acr-qa:ignore` suppression.
 
 ```yaml
 quality_gate: { mode: block, max_high: 0, max_medium: 5, max_security: 0 }
@@ -278,7 +334,7 @@ memory, and SARIF / provenance / Markdown export.
 #  2. Normalises, scores, generates AI explanations
 #  3. Posts a severity-sorted PR comment with code suggestions
 #  4. Uploads findings.sarif to the GitHub Security tab
-#  5. Fails the merge if the quality gate is violated (exit 1)
+#  5. Reports a failing check if a scan threshold is exceeded (exit 1)
 ```
 
 Secrets: `GROQ_API_KEY_1..4` · `GITHUB_TOKEN` (auto). Comment `acr-qa review` to trigger manually.
@@ -288,18 +344,11 @@ GitLab CI (`.gitlab-ci.yml`) included. Prometheus scrapes `/metrics`; Grafana da
 
 ## Evaluation
 
-**Layer A — ground truth (836 findings, 97.1% overall / 100% security-class precision):**
+**Layer A — historical ground-truth evaluation.** The repository-level results and methodology
+are in the [evaluation report](docs/evaluation/EVALUATION.md).
 
-| Repository | Findings | Precision | Security Precision | Recall |
-|------------|:--:|:--:|:--:|:--:|
-| DVPWA | 44 | 81.8% | 100% | 50% |
-| Pygoat | 440 | 96.4% | 100% | 100% |
-| VulPy | 293 | 100% | 100% | 100% |
-| DSVW | 59 | 100% | 100% | 100% |
-| **Overall** | **836** | **97.1%** | **100%** | — |
-
-**Layer B — 30-repo adversarial precision corpus** (top-20 PyPI + top-6 npm + top-4 Go): Confirmed
-Tier **96.4% / 100%**, F1 98.2%. Plus a **six-track novel battery (X1–X6)**: live-CVE holdout,
+**Layer B — 30-repo adversarial precision corpus** (top-20 PyPI + top-6 npm + top-4 Go).
+The **six-track evaluation (X1–X6)** covers the live-CVE holdout,
 Docker-sandbox exploit verification, AI-generated-code study (8–12× human baseline), time-travel
 backtest, LLM-augmented detection, and a pre-registered robustness study (0.0% HIGH FPR on 7 mature
 PyPI packages). Full provenance index: **[`docs/evaluation/README.md`](docs/evaluation/README.md)**.
@@ -307,7 +356,7 @@ PyPI packages). Full provenance index: **[`docs/evaluation/README.md`](docs/eval
 **Research questions:** RQ1 RAG hallucination reduction · RQ2 PostgreSQL provenance · RQ3 label-free
 confidence scoring · RQ4 precision/recall vs commercial SAST — see [`docs/evaluation/README.md`](docs/evaluation/README.md).
 
-**Tests:** 3,017 (2,954 Python + 63 TS) at 88% CORE coverage — `make test-all` or
+**Tests:** See the test collection count and coverage gate above. Run `make test-all` or
 `.venv/bin/pytest TESTS/ -v`.
 
 ---
@@ -323,7 +372,7 @@ Start at the **[docs index](docs/README.md)**. Highlights:
 | [API Reference](docs/API_REFERENCE.md) | The 52 REST endpoints under `/v1/` |
 | [Policy Engine](docs/POLICY_ENGINE.md) | `.acrqa.yml` full reference |
 | [Pricing & Positioning](docs/business/PRICING_POSITIONING.md) · [Unit Economics](docs/business/UNIT_ECONOMICS.md) | Open-core model + TAM |
-| [Defense Q&A](docs/QA_PREP.md) · [Changelog](docs/CHANGELOG.md) | Rehearsal cards + version history |
+| [Changelog](docs/CHANGELOG.md) | Full version history |
 
 **Architecture Decision Records** ([`docs/adr/`](docs/adr/)): 0001 scope · 0002 multi-tool adapter ·
 0003 RAG over generic LLM · 0004 Groq provider · 0005 Postgres provenance ·
@@ -354,17 +403,28 @@ GitHub Actions + GitLab CI · SARIF v2.1.0 / Markdown / JSON export.
 | **Supervisor** | Dr. Samy AbdelNabi |
 | **Institution** | King Salman International University (KSIU) |
 | **Timeline** | October 2025 – June 2026 |
-| **Status** | v5.0.0rc2 · P4 Confirmed Tier 96.4% / F1 98.2% · SLSA L3 · X1–X6 battery complete |
+| **Status** | Defense delivered 2026-06-19 · SLSA L3 · X1–X6 battery complete |
 
-**Remaining (Ahmed-led):** record the demo video ([script](docs/business/DEMO_VIDEO_SCRIPT.md)) →
-YouTube → HN/LinkedIn post ([drafts](docs/business/LAUNCH_POSTS.md), after defense). Shipped: GHCR
-image (Cosign-signed, SLSA L3), Codespaces, Cloudflare Pages demo, κ study materials.
+Distribution: GHCR image (Cosign-signed, SLSA L3) · GitHub Codespaces · Cloudflare Pages demo.
+
+## Roadmap
+
+- **Goal** — close the recall gap with frontier LLM agents and the top RealVuln entries while keeping the scanner deterministic and free of model fees.
 
 ---
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+**GNU AGPL-3.0** — see [LICENSE](LICENSE). Copyright (c) 2025-2026 Ahmed Mahmoud Abbas.
+
+Free and open source: use, study, modify, and share it. The AGPL's condition is **reciprocity** — if
+you distribute it or run a modified version as a network service, you must make your **full source
+available under the AGPL** too. This keeps every derivative open and prevents anyone from taking the
+project closed-source.
+
+**Dual licensing:** the author holds the copyright and offers **commercial licenses** for anyone who
+wants to use ACR-QA in a proprietary/closed-source product or service without the AGPL's source-sharing
+obligation. Contact ahmedabbass871@gmail.com. Provided as-is, without warranty.
 
 <div align="center">
 

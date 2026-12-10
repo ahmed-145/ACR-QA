@@ -17,11 +17,7 @@ ENV/
 *.sqlite
 
 # Outputs (generated at runtime)
-DATA/outputs/*.json
-DATA/outputs/*.txt
-DATA/outputs/*.md
-DATA/outputs/*.csv
-DATA/outputs/provenance/
+DATA/outputs/
 outputs/
 
 # IDE
@@ -40,6 +36,7 @@ Thumbs.db
 htmlcov/
 .pytest_cache/
 .ruff_cache/
+docs/GEMINI_PHOTOS/
 
 # Node (VSCode extension)
 vscode-extension/node_modules/
@@ -68,6 +65,19 @@ ACR-QA-Book/*.pdf
 ACR-QA-Book/*.lof
 ACR-QA-Book/*.lot
 ACR-QA-Book/figures/*
+# Deck assets that must be tracked (PUML source + rendered PNG for slide builder)
+!ACR-QA-Book/figures/exploit_flow_slide.puml
+!ACR-QA-Book/figures/exploit_flow_slide.png
+!ACR-QA-Book/figures/arch_flow_slide.puml
+!ACR-QA-Book/figures/arch_flow_slide.png
+!ACR-QA-Book/figures/arch_system_slide.puml
+!ACR-QA-Book/figures/arch_system_slide.png
+!ACR-QA-Book/figures/detection_fanin.puml
+!ACR-QA-Book/figures/detection_fanin.png
+!ACR-QA-Book/figures/CONFUSION_MATRIX_SLIDE.png
+!ACR-QA-Book/figures/DERIVED_METRICS_SLIDE.png
+
+docs/references_pptx
 
 # PowerPoint files (replaced by LaTeX)
 *.pptx
@@ -82,10 +92,9 @@ MEMORY.md
 
 # Agent-generated index files (regenerated each session)
 CODEBASE_INDEX.md
+# CLAUDE.md is intentionally tracked (project instructions for Claude Code)
 tmp_repos/DVNA
 tmp_repos/NodeGoat
-
-DATA/outputs/
 
 # Eval repos (downloaded by scripts/run_evaluation.py — don't commit)
 test_targets/
@@ -109,22 +118,16 @@ scratch/
 
 # Coverage artifacts (regenerated on every test run)
 coverage.xml
-.coverage
 htmlcov/
 
 INTERVIEW_CHEATSHEET.md
 ACR-QA-Book.zip
 docs/PRESENTATION_SCRIPT.md
 docs/INSTRUCTOR_MEETING.md
-docs/INSTRUCTOR_MEETING.md
-
-CLAUDE.md
 
 # Runtime artifacts
 .acr_run_id.txt
-ACR-QA_BANNER.html
-ACR-QA_Poster.html
-ACR-QA_Q1.html
+docs/archive
 
 # Dashboard build output (large bundles)
 FRONTEND/static/dashboard/
@@ -149,3 +152,33 @@ docs/presentation_assets/figures/
 # Archived binaries: preserved on disk, not tracked (trip large-file hygiene)
 docs/archive/assignments/*.pdf
 docs/archive/media/*.png
+!ACR-QA-Book/figures/arch_overview_wide.puml
+!ACR-QA-Book/figures/arch_overview_wide.png
+!ACR-QA-Book/figures/REALVULN_LEADERBOARD_CLEAN.png
+!ACR-QA-Book/figures/BENCHMARK_SCORECARD.png
+
+# --- 2026-06-25: GitHub-readiness + privacy ---
+# Large presentation binaries (kept on disk, not in git)
+*.odp
+# Private launch / job-search strategy — LOCAL ONLY, never public (recruiters view this repo)
+docs/business/JOB_SEARCH_PLAYBOOK.md
+docs/business/LAUNCH_POSTS.md
+# AI-agent tooling — local only, not for public/recruiter-facing repo
+.agents/
+.agent/
+.claude/
+CLAUDE.md
+AGENT_NOTES.md
+video/.*/
+video/skills/
+# Gemini AI-generated deck photos + prompts — local only (AI artifact + 41MB bloat)
+docs/GEMINI_PHOTOS/
+docs/GEMINI_IMAGE_PROMPTS.md
+# Internal planning / defense-prep docs — local only (read grandiose/unpolished to recruiters)
+docs/GOD_MODE_V11_PERFECT_TEN_ALL_PERSPECTIVES.md
+docs/archive/GOD_MODE_*.md
+docs/QA_PREP.md
+docs/DEFENSE_QA.md
+docs/PROJECT_DEEP_DIVE.md
+docs/ACTIVE_ROADMAP.md
+TESTS/evaluation/cyberseceval/

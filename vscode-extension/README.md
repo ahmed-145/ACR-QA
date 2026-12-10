@@ -44,4 +44,4 @@ Run ACR-QA security scans, see findings as inline diagnostics, and get AI-genera
 
 ## License
 
-MIT — see [LICENSE](../LICENSE)
+GNU AGPL-3.0 — see [LICENSE](../LICENSE). Commercial licenses available from the author.

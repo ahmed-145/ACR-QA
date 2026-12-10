@@ -1,5 +1,10 @@
 # ACR-QA Evaluation Report
 
+> **RealVuln snapshot (2026-06-24):** ACR-QA recorded 58.8% recall in a single run on the full
+> corpus and 53.0% on 16 held-out repositories. The [README run table](../../README.md#realvuln-2026)
+> reports agent recall ranges and finding stability from the stored runs. The
+> [benchmark report](REALVULN_PURE_STATIC_2026_06_22.md) records the historical corpus comparisons.
+
 > Comprehensive accuracy, benchmark, and coverage analysis for academic review.
 
 ---
