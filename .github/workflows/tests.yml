@@ -58,11 +58,7 @@ jobs:
           DB_NAME: acrqa_test
           DB_USER: postgres
           DB_PASSWORD: postgres
-        run: |
-          alembic upgrade head || {
-            echo "❌ Alembic migration failed"
-            exit 1
-          }
+        run: make db-migrate CHECK_BIN=
 
       - name: Run tests with coverage
         env:
@@ -71,19 +67,10 @@ jobs:
           DB_NAME: acrqa_test
           DB_USER: postgres
           DB_PASSWORD: postgres
-        run: |
-          pytest TESTS/ -v --override-ini="addopts=" --tb=short \
-            --cov=. --cov-report=xml:coverage.xml \
-            --cov-fail-under=80 \
-            --cov-report=term-missing \
-            --ignore=TESTS/e2e \
-            -m "not slow and not exploit and not smoke" \
-            --junitxml=test-results.xml 2>&1
+        run: make check-tests CHECK_BIN=
 
       - name: Audit evaluation and README claims
-        run: |
-          python scripts/build_readme_tables.py --check
-          python scripts/audit_eval_numbers.py --coverage-report coverage.xml
+        run: make check-eval CHECK_BIN=
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@a99c28d3f0da835de33ff2feb2e15691c7b9641f # v7
@@ -145,10 +132,10 @@ jobs:
         run: pip install ruff==0.6.0 mypy==1.11.0 types-PyYAML types-requests types-redis
 
       - name: Check formatting
-        run: ruff format --check CORE/ DATABASE/ scripts/ FRONTEND/ TESTS/
+        run: make check-format CHECK_LINT_BIN=
 
       - name: Check linting
-        run: ruff check CORE/ DATABASE/ scripts/ FRONTEND/ TESTS/
+        run: make check-lint CHECK_LINT_BIN=
 
       - name: Type check
-        run: mypy CORE/ DATABASE/ FRONTEND/
+        run: make check-types CHECK_LINT_BIN=

@@ -415,7 +415,12 @@ def audit_readme(coverage_report: Path | None, *, write: bool) -> int:
     if ci_python != {minimum}:
         print(f"Python version: expected CI to test {minimum}, found {sorted(ci_python)}")
         return 1
-    floor = int(re.search(r"--cov-fail-under=(\d+)", workflow)[1])
+    makefile = (ROOT / "Makefile").read_text()
+    floor_match = re.search(r"--cov-fail-under=(\d+)", makefile)
+    if floor_match is None:
+        print("Coverage: could not find the CI coverage floor in the Makefile")
+        return 1
+    floor = int(floor_match[1])
     if coverage_report is not None:
         report = ElementTree.parse(coverage_report).getroot()
         if any("samples/local-scan/" in entry.attrib["filename"] for entry in report.iter("class")):

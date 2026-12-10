@@ -118,6 +118,7 @@ scratch/
 
 # Coverage artifacts (regenerated on every test run)
 coverage.xml
+test-results.xml
 htmlcov/
 
 INTERVIEW_CHEATSHEET.md

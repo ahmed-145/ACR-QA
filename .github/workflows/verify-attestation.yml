@@ -20,4 +20,4 @@ jobs:
       - name: Install signing dependencies
         run: python -m pip install cryptography dilithium-py
       - name: Sign a sample scan and check accepted and rejected bundles
-        run: python scripts/check_attestation.py
+        run: make check-attestation CHECK_BIN=

@@ -2,6 +2,10 @@
 # One-click setup and common operations
 
 .PHONY: help up down setup install-deps install-tools init-db db-migrate db-rollback docker-up docker-down run dashboard api worker seed-admin seed-demo deck test test-all lint coverage version clean offline-pack sync-osv eval-audit eval-tables eval-reproduce demo-local
+.PHONY: check check-format check-lint check-types check-tests check-eval check-attestation check-dashboard-deps check-browser check-playwright
+
+CHECK_BIN ?= .venv/bin/
+CHECK_LINT_BIN ?= .venv/check-lint/bin/
 
 # Default target
 help:
@@ -30,6 +34,7 @@ help:
 	@echo "  make dashboard      - Start Flask dashboard"
 	@echo ""
 	@echo "Testing:"
+	@echo "  make check          - Run local PR checks with PostgreSQL and Playwright"
 	@echo "  make test-all       - Run FULL pytest suite (97 tests)"
 	@echo "  make test           - Run acceptance tests only"
 	@echo "  make test-pydantic  - Test Pydantic validation"
@@ -88,7 +93,7 @@ init-db:
 
 db-migrate:
 	@echo "Running database migrations..."
-	.venv/bin/alembic upgrade head
+	$(CHECK_BIN)alembic upgrade head
 
 db-rollback:
 	@echo "Rolling back last migration..."
@@ -219,6 +224,55 @@ deck:
 # Testing
 # ============================================
 
+# Local checks shared with tests.yml, e2e.yml, and verify-attestation.yml.
+# Install requirements.txt in .venv and set up the isolated lint tools with:
+#   .venv/bin/python -m venv .venv/check-lint
+#   .venv/check-lint/bin/pip install ruff==0.6.0 mypy==1.11.0 types-PyYAML types-requests types-redis
+# Provide a disposable PostgreSQL test database and Playwright's system
+# libraries. Hosted PR jobs still run on GitHub.
+check:
+	@export DB_HOST="$${DB_HOST:-localhost}" DB_PORT="$${DB_PORT:-5432}" \
+		DB_NAME="$${DB_NAME:-acrqa_test}" DB_USER="$${DB_USER:-postgres}" DB_PASSWORD="$${DB_PASSWORD:-postgres}"; \
+	for step in check-format check-lint check-types db-migrate check-tests check-eval \
+		check-attestation check-dashboard-deps check-browser check-playwright; do \
+		printf '\n==> %s\n' "$$step"; \
+		$(MAKE) --no-print-directory "$$step" || { \
+			status=$$?; printf 'make check failed at %s (exit %s)\n' "$$step" "$$status" >&2; exit "$$status"; \
+		}; \
+	done
+	@echo "All local PR checks passed."
+
+check-format:
+	$(CHECK_LINT_BIN)ruff format --check CORE/ DATABASE/ scripts/ FRONTEND/ TESTS/
+
+check-lint:
+	$(CHECK_LINT_BIN)ruff check CORE/ DATABASE/ scripts/ FRONTEND/ TESTS/
+
+check-types:
+	$(CHECK_LINT_BIN)mypy CORE/ DATABASE/ FRONTEND/
+
+check-tests:
+	$(CHECK_BIN)pytest TESTS/ -v --override-ini="addopts=" --tb=short \
+		--cov=. --cov-report=xml:coverage.xml \
+		--cov-fail-under=80 --cov-report=term-missing --ignore=TESTS/e2e \
+		-m "not slow and not exploit and not smoke" --junitxml=test-results.xml 2>&1
+
+check-eval:
+	$(MAKE) eval-tables PYTHON=$(CHECK_BIN)python EVAL_TABLES_ARGS=--check
+	$(MAKE) eval-audit PYTHON=$(CHECK_BIN)python EVAL_AUDIT_ARGS="--coverage-report coverage.xml"
+
+check-attestation:
+	$(CHECK_BIN)python scripts/check_attestation.py
+
+check-dashboard-deps:
+	cd dashboard && npm ci
+
+check-browser:
+	cd dashboard && npx playwright install chromium $(PLAYWRIGHT_INSTALL_ARGS)
+
+check-playwright:
+	cd dashboard && CI=true PLAYWRIGHT_BASE_URL=http://localhost:5173 npx playwright test --reporter=github
+
 test-all:
 	@echo "🧪 Running FULL test suite (97 tests)..."
 	.venv/bin/pytest TESTS/ -v --tb=short --override-ini="addopts=" 2>&1
@@ -319,10 +373,10 @@ PYTHON ?= python3
 DEMO_IMAGE ?= ghcr.io/ahmed-145/acrqa:latest
 
 eval-audit:
-	$(PYTHON) scripts/audit_eval_numbers.py
+	$(PYTHON) scripts/audit_eval_numbers.py $(EVAL_AUDIT_ARGS)
 
 eval-tables:
-	$(PYTHON) scripts/build_readme_tables.py
+	$(PYTHON) scripts/build_readme_tables.py $(EVAL_TABLES_ARGS)
 
 demo-local:
 	docker run --rm --network none $(if $(DEMO_OUTPUT),-v "$(DEMO_OUTPUT):/tmp/acrqa-artifacts") \
