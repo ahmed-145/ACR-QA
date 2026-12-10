@@ -347,11 +347,10 @@ class TestPipelineIntegration:
     def test_llm_flag_in_help(self):
         """--llm flag must appear in --help output."""
         import subprocess as _sp
+        import sys
 
-        venv_py = Path(__file__).parent.parent / ".venv" / "bin" / "python"
-        python_exe = str(venv_py) if venv_py.exists() else "python3"
         result = _sp.run(
-            [python_exe, "-m", "CORE", "--help"], capture_output=True, text=True, cwd=Path(__file__).parent.parent
+            [sys.executable, "-m", "CORE", "--help"], capture_output=True, text=True, cwd=Path(__file__).parent.parent
         )
         assert "--llm" in (result.stdout + result.stderr), "--llm flag missing from --help"
 

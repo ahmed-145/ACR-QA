@@ -1,23 +1,23 @@
 # ACR-QA Documentation Index
 
-> **As of v5.0.0rc2 (June 2026):** All God-Mode tracks through v11 complete; X1–X6 empirical battery.
-> Tests: **3,017** (2,954 Python + 63 TS), **88% CORE coverage**. Migrations: **20**. Endpoints: **52**.
-> Ground-truth YAMLs: **23** (CVE recall battery: 20 pre-registered).
-> Headline result: **P4 Confirmed Tier — 96.4% conservative precision** (95% CI [90.9%, 100%]),
-> 100% CVE recall, F1=98.2%. See [evaluation chapter (archived draft)](archive/EVALUATION_CHAPTER.md) ·
-> **[full evaluation index →](evaluation/README.md)**.
-> Engines documented under [engines/](engines/).
+For current Python test collection and the CI coverage floor, see [Key Numbers](../README.md#key-numbers-v500rc2).
+
+> **June 2026 evaluation snapshot**
+> **Headline result — #1 on recall on RealVuln 2026:** the deterministic engine reaches **58.8% recall**
+> (official), edging out GPT-5.5 (58.2%) at $0, beating Opus 4.8 / Gemini / Semgrep / Snyk; held-out
+> 53.0%; deterministic **80.6%-precision Confirmed tier**; ECDSA-P256 + real **post-quantum Dilithium3**
+> attestation. → [`evaluation/REALVULN_PURE_STATIC_2026_06_22.md`](evaluation/REALVULN_PURE_STATIC_2026_06_22.md).
+> Defense-era headline (different corpus, still valid): P4 Confirmed Tier **96.4% precision**, 100% CVE
+> recall, F1 98.2%. **[full evaluation index →](evaluation/README.md)** · engines under [engines/](engines/).
 
 **Quick nav:** [evaluation/](evaluation/README.md) · [architecture/](architecture/) · [adr/](adr/) ·
 [business/](business/) · [legal/](legal/) · [setup/](setup/) · [sre/](sre/) · [engines/](engines/) ·
-[archive/](archive/) · Defense: [QA_PREP](QA_PREP.md) + [DEFENSE_QA](DEFENSE_QA.md) ·
-Plan: [GOD_MODE_V11](GOD_MODE_V11_PERFECT_TEN_ALL_PERSPECTIVES.md) · [ACTIVE_ROADMAP](ACTIVE_ROADMAP.md)
+[archive/](archive/)
 
 ## 🆕 v5.0.0 Engines + Eval Infrastructure
 
 | Document | Description |
 |----------|-------------|
-| [God Mode v4 Plan (completed)](archive/GOD_MODE_V4_PLAN.md) | All P1–P4 + X1–X5 tracks complete (2026-05-31). Headline: P4 Confirmed Tier 96.4% / 100%. |
 | [IaC Scanner](engines/iac_scanner.md) | 28 canonical rules across Terraform / Kubernetes / Dockerfile · `POST /v1/scans/iac` · A.2 |
 | [Time-Travel Analyzer](engines/time_travel.md) | Bounded `git log -L` history for any finding · `GET /v1/findings/{fid}/history` · A.2 |
 | [Heuristic Risk Predictor](engines/risk_predictor.md) | 0–100 per-file score from 6 transparent features (NOT ML) · `GET /v1/runs/{rid}/risk-map` · A.3 |
@@ -82,7 +82,6 @@ Plan: [GOD_MODE_V11](GOD_MODE_V11_PERFECT_TEN_ALL_PERSPECTIVES.md) · [ACTIVE_RO
 
 | Document | Description |
 |----------|-------------|
-| [Defense Q&A](DEFENSE_QA.md) | Full defense-day Q&A — precision tables, Confirmed Tier, head-to-head numbers, anti-tautology defense |
 | [Defense Deck](DEFENSE_DECK.tex) | 25-slide Beamer metropolis defense slide deck |
 | [Demo Video Script](business/DEMO_VIDEO_SCRIPT.md) | 5-minute structured demo video script with timestamps and voiceover narration |
 | [LaTeX Slides (legacy)](acr_qa_presentation.tex) | Earlier presentation source |
@@ -109,8 +108,6 @@ Plan: [GOD_MODE_V11](GOD_MODE_V11_PERFECT_TEN_ALL_PERSPECTIVES.md) · [ACTIVE_RO
 
 | Document | Description |
 |----------|-------------|
-| [God Mode v11 Plan (active)](GOD_MODE_V11_PERFECT_TEN_ALL_PERSPECTIVES.md) | Dual-scoreboard (thesis + startup) plan. Earlier v4–v10 plans archived under [archive/](archive/). |
-| [Active Roadmap](ACTIVE_ROADMAP.md) | Current execution log. |
 | [Evaluation Integrity Charter](evaluation/INTEGRITY.md) | Pre-registration commitment, scoring rules, skipped-CVE log, adversarial review checklist. |
 
 ## Static UI Dashboard (v5.0.0-beta)
@@ -133,13 +130,6 @@ Plan: [GOD_MODE_V11](GOD_MODE_V11_PERFECT_TEN_ALL_PERSPECTIVES.md) · [ACTIVE_RO
 | Compare | `compare.html` | Run-vs-run diff; added/fixed/persisting |
 | Supply Chain | `supply-chain.html` | OSV CVEs, dep risk, SBOM export |
 | Settings | `settings.html` | Profile, API keys, policy viewer |
-
-## 🤖 AI Agent Onboarding
-
-| Document | Description |
-|----------|-------------|
-| `CLAUDE.md` (repo root) | **Read first.** Commands, architecture, change protocol, critical rules, repo layout, environment. |
-| [CODEBASE_INDEX.md](CODEBASE_INDEX.md) | Auto-generated AST map of public functions/classes. May be stale — regenerate if needed. |
 
 ## 📁 Project Root Docs
 

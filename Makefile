@@ -1,7 +1,7 @@
 # ACR-QA v2.5 - Makefile
 # One-click setup and common operations
 
-.PHONY: help up down setup install-deps install-tools init-db db-migrate db-rollback docker-up docker-down run dashboard api worker seed-admin seed-demo deck test test-all lint coverage version clean offline-pack sync-osv eval-audit eval-reproduce
+.PHONY: help up down setup install-deps install-tools init-db db-migrate db-rollback docker-up docker-down run dashboard api worker seed-admin seed-demo deck test test-all lint coverage version clean offline-pack sync-osv eval-audit eval-tables eval-reproduce demo-local
 
 # Default target
 help:
@@ -39,7 +39,9 @@ help:
 	@echo "  make coverage       - Run tests with coverage report"
 	@echo ""
 	@echo "Evaluation Integrity (Tier 0):"
-	@echo "  make eval-audit     - Verify all numbers in EVALUATION.md against source data"
+	@echo "  make eval-audit     - Verify evaluation and README numbers"
+	@echo "  make eval-tables    - Regenerate README RealVuln tables"
+	@echo "  make demo-local     - Scan the sample using the published container"
 	@echo "  make eval-reproduce - Full one-command eval re-run (clone repos + audit + tests)"
 	@echo ""
 	@echo "Utilities:"
@@ -197,12 +199,21 @@ seed-admin:
 
 seed-demo:
 	@echo "🌱 Seeding dashboard with a real demo scan..."
-	.venv/bin/python3 scripts/seed_demo_scan.py
+	.venv/bin/python3 scripts/seed_demo_scan.py --reset
 
 deck:
 	@echo "📊 Building defense deck (.pptx + .odp)..."
-	.venv/bin/python3 scripts/build_defense_deck.py
-	@command -v libreoffice >/dev/null 2>&1 && libreoffice --headless --convert-to odp --outdir docs/ docs/ACR-QA_Defense.pptx || echo "(install libreoffice to also emit .odp)"
+	.venv/bin/python3 scripts/build_template_deck.py
+	@if pgrep -x soffice.bin >/dev/null 2>&1; then \
+		echo "⚠️  LibreOffice is running — close the open deck, the .odp was NOT regenerated."; \
+		echo "    (Re-run 'make deck' after closing it, or the .odp stays stale.)"; \
+	elif command -v libreoffice >/dev/null 2>&1; then \
+		libreoffice --headless -env:UserInstallation=file:///tmp/lo_deck_profile \
+			--convert-to odp --outdir docs/ docs/ACR-QA_Defense.pptx && \
+		echo "✓ .odp regenerated from fresh .pptx"; \
+	else \
+		echo "(install libreoffice to also emit .odp)"; \
+	fi
 
 # ============================================
 # Testing
@@ -304,10 +315,18 @@ sync-osv:
 # Evaluation Integrity (Tier 0)
 # ============================================
 
+PYTHON ?= python3
+DEMO_IMAGE ?= ghcr.io/ahmed-145/acrqa:latest
+
 eval-audit:
-	@echo "🔍 Auditing eval numbers in EVALUATION.md..."
-	python3 scripts/audit_eval_numbers.py
-	@echo ""
+	$(PYTHON) scripts/audit_eval_numbers.py
+
+eval-tables:
+	$(PYTHON) scripts/build_readme_tables.py
+
+demo-local:
+	docker run --rm --network none $(if $(DEMO_OUTPUT),-v "$(DEMO_OUTPUT):/tmp/acrqa-artifacts") \
+		"$(DEMO_IMAGE)" python scripts/demo_local.py $(if $(DEMO_OUTPUT),--output-dir /tmp/acrqa-artifacts)
 
 eval-reproduce:
 	@echo "🔁 Reproducing full evaluation from pinned SHAs..."
