@@ -865,9 +865,7 @@ class TestVersionConsistency:
         from CORE import __version__ as init_ver
 
         # CORE/main.py --version
-        venv_python = repo / ".venv" / "bin" / "python"
-        python_exe = str(venv_python) if venv_python.exists() else sys.executable
-        result = subprocess.run([python_exe, "-m", "CORE", "--version"], capture_output=True, text=True, cwd=repo)
+        result = subprocess.run([sys.executable, "-m", "CORE", "--version"], capture_output=True, text=True, cwd=repo)
         cli_ver_line = (result.stdout + result.stderr).strip()
         # output is like "ACR-QA 5.0.0rc2"
         cli_ver = cli_ver_line.split()[-1] if cli_ver_line else "UNKNOWN"
@@ -877,12 +875,10 @@ class TestVersionConsistency:
 
     def test_fast_flag_in_help(self):
         """--fast flag must appear in --help output."""
-        venv_python = Path(__file__).parent.parent / ".venv" / "bin" / "python"
-        python_exe = str(venv_python) if venv_python.exists() else sys.executable
         import subprocess as _sp
 
         result = _sp.run(
-            [python_exe, "-m", "CORE", "--help"],
+            [sys.executable, "-m", "CORE", "--help"],
             capture_output=True,
             text=True,
             cwd=Path(__file__).parent.parent,
@@ -906,12 +902,10 @@ class TestVersionConsistency:
 
     def test_llm_flag_in_help(self):
         """--llm flag must appear in --help output."""
-        venv_python = Path(__file__).parent.parent / ".venv" / "bin" / "python"
-        python_exe = str(venv_python) if venv_python.exists() else sys.executable
         import subprocess as _sp
 
         result = _sp.run(
-            [python_exe, "-m", "CORE", "--help"],
+            [sys.executable, "-m", "CORE", "--help"],
             capture_output=True,
             text=True,
             cwd=Path(__file__).parent.parent,
@@ -920,12 +914,10 @@ class TestVersionConsistency:
 
     def test_sarif_flag_in_help(self):
         """--sarif flag must appear in --help output."""
-        venv_python = Path(__file__).parent.parent / ".venv" / "bin" / "python"
-        python_exe = str(venv_python) if venv_python.exists() else sys.executable
         import subprocess as _sp
 
         result = _sp.run(
-            [python_exe, "-m", "CORE", "--help"],
+            [sys.executable, "-m", "CORE", "--help"],
             capture_output=True,
             text=True,
             cwd=Path(__file__).parent.parent,

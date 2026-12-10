@@ -24,6 +24,8 @@ analysis:
     - .git
     - htmlcov
     - "*.pyc"
+    # Full-repository reviews exclude the intentionally vulnerable standalone demo.
+    - samples/local-scan/
   file_extensions:
     - .py
     - .js
