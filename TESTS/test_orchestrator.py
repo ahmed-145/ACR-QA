@@ -13,8 +13,9 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def mock_pipeline_engines():
-    """Mock all heavy/dangerous pipeline engines globally for orchestrator tests."""
+def mock_pipeline_engines(monkeypatch, tmp_path):
+    """Isolate filesystem output and mock the engines outside the orchestration contract."""
+    monkeypatch.chdir(tmp_path)
     mock_ta = MagicMock()
     mock_ta.enrich_findings.side_effect = lambda f, td: f
 
@@ -34,6 +35,7 @@ def mock_pipeline_engines():
     mock_dep_reach.enrich_findings.side_effect = lambda f: f
 
     with (
+        patch("CORE.engines.deep_scanner.run_deep_scan", return_value=[]),
         patch("CORE.engines.taint_analyzer.TaintAnalyzer", return_value=mock_ta),
         patch("CORE.engines.reachability.CallGraphReachability", return_value=mock_reach),
         patch("CORE.engines.exploit_verifier.ExploitVerifier", return_value=mock_ev),
@@ -49,7 +51,7 @@ def mock_pipeline_engines():
 # ─────────────────────────────────────────────────────────────
 
 
-def _make_pipeline(target_dir="/tmp", config=None):
+def _make_pipeline(target_dir=".", config=None):
     """Build AnalysisPipeline without touching DB, Groq, or Redis."""
     mock_db = MagicMock()
     mock_db.create_analysis_run.return_value = 42

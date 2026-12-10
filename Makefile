@@ -1,7 +1,7 @@
 # ACR-QA v2.5 - Makefile
 # One-click setup and common operations
 
-.PHONY: help up down setup install-deps install-tools init-db db-migrate db-rollback docker-up docker-down run dashboard api worker seed-admin seed-demo deck test test-all lint coverage version clean offline-pack sync-osv eval-audit eval-reproduce
+.PHONY: help up down setup install-deps install-tools init-db db-migrate db-rollback docker-up docker-down run dashboard api worker seed-admin seed-demo deck test test-all lint coverage version clean offline-pack sync-osv eval-audit eval-tables eval-reproduce demo-local
 
 # Default target
 help:
@@ -39,7 +39,9 @@ help:
 	@echo "  make coverage       - Run tests with coverage report"
 	@echo ""
 	@echo "Evaluation Integrity (Tier 0):"
-	@echo "  make eval-audit     - Verify all numbers in EVALUATION.md against source data"
+	@echo "  make eval-audit     - Verify evaluation and README numbers"
+	@echo "  make eval-tables    - Regenerate README RealVuln tables"
+	@echo "  make demo-local     - Scan the sample using the published container"
 	@echo "  make eval-reproduce - Full one-command eval re-run (clone repos + audit + tests)"
 	@echo ""
 	@echo "Utilities:"
@@ -313,10 +315,18 @@ sync-osv:
 # Evaluation Integrity (Tier 0)
 # ============================================
 
+PYTHON ?= python3
+DEMO_IMAGE ?= ghcr.io/ahmed-145/acrqa:latest
+
 eval-audit:
-	@echo "🔍 Auditing eval numbers in EVALUATION.md..."
-	python3 scripts/audit_eval_numbers.py
-	@echo ""
+	$(PYTHON) scripts/audit_eval_numbers.py
+
+eval-tables:
+	$(PYTHON) scripts/build_readme_tables.py
+
+demo-local:
+	docker run --rm --network none $(if $(DEMO_OUTPUT),-v "$(DEMO_OUTPUT):/tmp/acrqa-artifacts") \
+		"$(DEMO_IMAGE)" python scripts/demo_local.py $(if $(DEMO_OUTPUT),--output-dir /tmp/acrqa-artifacts)
 
 eval-reproduce:
 	@echo "🔁 Reproducing full evaluation from pinned SHAs..."

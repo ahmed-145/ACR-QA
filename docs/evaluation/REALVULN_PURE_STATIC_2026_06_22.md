@@ -35,15 +35,13 @@ for auditability, scan-diffing, and gate stability (see "Consistency", below).
 | Snyk | 14.9% | 45.1% | 17.2% |
 | SonarQube | 5.2% | 67.4% | 6.4% |
 
-**ACR-QA is #1 on recall among ALL external scanners** — at 58.8% it now *edges out GPT-5.5 (58.2%)*,
-the strongest frontier-LLM agent, and beats Sonnet 4.6 (53.9%), Gemini 3.1 (52.6%), Opus 4.8 (51.7%)
-and every traditional tool (~3.3× Semgrep) — at **$0 and fully deterministic** vs GPT-5.5's $54–62
-and run-to-run non-determinism. (Only the benchmark author's own home-field tool, kolega-enterprise,
-scores higher — and on its own repos.) Achieved by reverse-engineering all 23 competitors for vulns
-ACR-QA missed that ≥3 of them caught, building the general detector for each, and an exact-line dedup
-fix — all validated on the held-out set. **Honest note:** the LLMs still win F2 via precision
-(exploitability reasoning, 82% vs 46%); ACR-QA's edge is *recall at zero cost with determinism*. For
-a high-precision operating point see the deterministic Confirmed tier (80%+) below.
+In this published 22-repository snapshot, ACR-QA scored 58.8% in one static run. The listed
+GPT-5.5 comparison was 58.2%. The agent's recall varies across runs, and other scanners have
+different run coverage. The [README's run table](../../README.md#realvuln-2026) reports the
+per-agent ranges on shared repositories. ACR-QA's static scan is deterministic and uses $0 in
+model fees. The agent leads on F2 in this snapshot. See the Confirmed Tier below for the
+deterministic high-precision operating point.
+
 **But ACR-QA's detectors were developed against these 22 repos** (Semgrep/Snyk/SonarQube were not),
 so this table is in-sample for ACR-QA. The number that survives scrutiny is the held-out one below.
 

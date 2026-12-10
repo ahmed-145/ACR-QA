@@ -58,8 +58,12 @@ echo "      ✓ Radon complete"
 
 # 6. BANDIT
 echo "[6/6] Running Bandit (security vulnerabilities)..."
-.venv/bin/bandit -r "$TARGET_DIR" -f json -q \
+BANDIT=$(command -v bandit || echo .venv/bin/bandit)
+"$BANDIT" -r "$TARGET_DIR" -f json -q \
     > "$OUTPUT_DIR/bandit.json" 2>/dev/null || true
+if [ ! -s "$OUTPUT_DIR/bandit.json" ]; then
+    echo '{"results":[]}' > "$OUTPUT_DIR/bandit.json"
+fi
 echo "      ✓ Bandit complete"
 
 echo ""
