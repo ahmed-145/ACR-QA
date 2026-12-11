@@ -226,7 +226,10 @@ class TestSign:
         eng = self._engine()
         attest = self._attestation()
         bundle = eng.sign(attest)
-        assert bundle["attestation"] == attest
+        assert bundle["attestation"]["subject"] == attest["subject"]
+        predicate = bundle["attestation"]["predicate"]
+        assert all(predicate[key] == value for key, value in attest["predicate"].items())
+        assert predicate["key_id"] == eng._kid
 
 
 # ---------------------------------------------------------------------------

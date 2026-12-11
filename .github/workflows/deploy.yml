@@ -9,9 +9,9 @@
 
 name: Deploy to Production
 
+# Hosting is paused until Railway is restored, at which point the push trigger returns.
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: deploy-production

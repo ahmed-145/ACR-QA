@@ -18,9 +18,19 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
+import json
+import logging
+import re
+import subprocess
 import sys
 from dataclasses import dataclass, field
+from difflib import unified_diff
 from pathlib import Path
+
+from build_readme_tables import update_readme
+from defusedxml import ElementTree
 
 ROOT = Path(__file__).parent.parent
 EVALUATION_MD = ROOT / "docs" / "evaluation" / "EVALUATION.md"
@@ -244,22 +254,17 @@ def verify_internal_consistency() -> list[Claim]:
 
 
 def verify_ground_truth_yamls(repos: dict[str, dict]) -> list[Claim]:
-    """Check that the EVALUATION.md repo count matches the YAML count."""
+    """Check claims for fixtures with directly comparable source data."""
     claims: list[Claim] = []
     if not repos:
         return claims
 
-    yaml_repo_count = len(repos)
-    # EVALUATION.md states 10 benchmark repositories
+    # The published corpus is a historical roster. The YAML directory also contains later fixtures.
+    section = EVALUATION_MD.read_text().split("### Extended Evaluation Corpus", 1)[1].split("\n### ", 1)[0]
+    expected = int(re.search(r"— (\d+) repos", section)[1])
+    rows = sum(line.startswith("|") for line in section.splitlines()) - 2
     claims.append(
-        Claim(
-            description="Ground truth YAML count matches EVALUATION.md (10 repos stated)",
-            expected=10.0,
-            actual=float(yaml_repo_count),
-            tolerance=0,
-            source=str(GROUND_TRUTH_DIR.relative_to(ROOT)),
-            unit="count",
-        )
+        Claim("Extended evaluation corpus size", expected, rows, tolerance=0, source="EVALUATION.md", unit="count")
     )
 
     # DVPWA: 4 detectable findings (2 out_of_scope in YAML)
@@ -352,7 +357,7 @@ def print_report(claims: list[Claim]) -> int:
 
     print(f"\n{BOLD}ACR-QA Evaluation Integrity Audit{RESET}")
     print("=" * 60)
-    print(f"Checking {len(claims)} numerical claims in EVALUATION.md\n")
+    print(f"Checking {len(claims)} historical evaluation claims\n")
 
     for c in claims:
         mark = f"{GREEN}✓{RESET}" if c.passed else f"{RED}✗{RESET}"
@@ -380,7 +385,7 @@ def print_report(claims: list[Claim]) -> int:
     if failed:
         print(f"  {RED}Failed: {len(failed)} — see above for drift details{RESET}")
         print()
-        print(f"{YELLOW}Action required:{RESET} update EVALUATION.md to match source data,")
+        print(f"{YELLOW}Action required:{RESET}", "update EVALUATION.md to match source data,")
         print("or update source data and re-run. Do NOT hand-edit to match —")
         print("fix the underlying discrepancy.")
         return 1
@@ -397,10 +402,134 @@ def print_report(claims: list[Claim]) -> int:
 # ---------------------------------------------------------------------------
 
 
+def audit_readme(coverage_report: Path | None, *, write: bool) -> int:
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        import tomli as tomllib
+
+    workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+    minimum = project["requires-python"].removeprefix(">=")
+    ci_python = set(re.findall(r"python-version: ['\"]?(\d+\.\d+)", workflow))
+    if ci_python != {minimum}:
+        print(f"Python version: expected CI to test {minimum}, found {sorted(ci_python)}")
+        return 1
+    makefile = (ROOT / "Makefile").read_text()
+    floor_match = re.search(r"--cov-fail-under=(\d+)", makefile)
+    if floor_match is None:
+        print("Coverage: could not find the CI coverage floor in the Makefile")
+        return 1
+    floor = int(floor_match[1])
+    if coverage_report is not None:
+        report = ElementTree.parse(coverage_report).getroot()
+        if any("samples/local-scan/" in entry.attrib["filename"] for entry in report.iter("class")):
+            print(f"Coverage: the excluded standalone demo fixture appears in {coverage_report}")
+            return 1
+        measured = float(report.attrib["line-rate"]) * 100
+        # Coverage.py compares the percentage rounded to workflow precision.
+        if round(measured) < floor:
+            print(f"Coverage: expected at least {floor}%, found {measured:.2f}% in {coverage_report}")
+            return 1
+
+    collection = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "TESTS/",
+            "--collect-only",
+            "-q",
+            "--override-ini=addopts=",
+            "--ignore=TESTS/e2e",
+        ],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    collected = re.search(r"^(\d+) tests collected", collection.stdout, re.MULTILINE)
+    if collection.returncode or collected is None:
+        print(collection.stdout, file=sys.stderr)
+        raise ValueError("Could not collect the Python tests")
+    count = int(collected[1])
+
+    confirmed = json.loads((ROOT / "TESTS/evaluation/results/confirmed_tier.json").read_text())
+    precision_data = confirmed["precision_corpus"]
+    precision = precision_data["auto_tp"] / precision_data["total_findings"]
+    ci_low, ci_high = precision_data["conservative_ci_95"]
+    recall_data = confirmed["recall_corpus"]
+    detected, detectable = recall_data["cve_in_confirmed_tier"], recall_data["total_detectable_cves"]
+    key_guide = (ROOT / "docs/attestation-key.md").read_text()
+    public_pem = re.search(r"-----BEGIN PUBLIC KEY-----\n([A-Za-z0-9+/=\n]+)-----END PUBLIC KEY-----", key_guide)
+    if public_pem is None:
+        raise ValueError("Release public key is missing from the attestation guide")
+    public_der = base64.b64decode(public_pem[1].replace("\n", ""), validate=True)
+    release_fingerprint = hashlib.sha256(public_der).hexdigest()
+    replacements = {
+        r"^Release signing key fingerprint .*$": f"Release signing key fingerprint `{release_fingerprint}` (SHA-256).",
+        r"^\[!\[Confirmed Precision\].*$": (
+            f"[![Confirmed Precision](https://img.shields.io/badge/Confirmed%20Precision-{precision:.1%}"
+            "25-22c55e)](./docs/evaluation/CONFIRMED_TIER.md)"
+        ),
+        r"^\*\*Confirmed Tier snapshot\.\*\*.*$": (
+            f"**Confirmed Tier snapshot.** **{precision:.1%} precision** (95% CI [{ci_low:.1%}, {ci_high:.1%}]) "
+            f"and **{detected}/{detectable}** on the statically detectable CVE corpus."
+        ),
+        r"^\[!\[Tests\].*$": (
+            f"[![Tests](https://img.shields.io/badge/Tests-{count}-22c55e?" "logo=pytest&logoColor=white)](./TESTS/)"
+        ),
+        r"^\[!\[Coverage\].*$": (
+            f"[![Coverage](https://img.shields.io/badge/CI%20coverage%20floor-{floor}%25-22c55e)]"
+            "(./.github/workflows/tests.yml)"
+        ),
+        r"^\[!\[Python .*$": (
+            f"[![Python {minimum}+](https://img.shields.io/badge/Python-{minimum}+-3776ab?"
+            "logo=python&logoColor=white)](https://www.python.org/)"
+        ),
+        r"^## Key Numbers.*$": f"## Key Numbers (v{project['version']})",
+        r"^\*\*At a glance:\*\*.*$": (
+            f"**At a glance:** **{count:,} Python tests collected** · **{floor}% CI coverage floor** ·"
+        ),
+        r"^Python [^·]+": f"Python {minimum}+ ",
+    }
+    path = ROOT / "README.md"
+    original = path.read_text()
+    expected = update_readme(original)
+    for pattern, line in replacements.items():
+        expected, matched = re.subn(pattern, lambda _, replacement=line: replacement, expected, flags=re.MULTILINE)
+        if matched != 1:
+            print(f"README claim missing or duplicated. Expected one occurrence of: {line}")
+            return 1
+    if write:
+        path.write_text(expected)
+    elif original != expected:
+        print(
+            "".join(
+                unified_diff(
+                    original.splitlines(keepends=True),
+                    expected.splitlines(keepends=True),
+                    fromfile="README.md (found)",
+                    tofile="README.md (expected)",
+                )
+            ),
+            end="",
+        )
+        return 1
+
+    print(
+        f"README verified: {count:,} collected Python tests, {floor}% CI coverage floor, "
+        f"v{project['version']}, Python {minimum}+, and generated RealVuln tables"
+    )
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--strict", action="store_true", help="Exit 1 even for tolerance-band passes (strict mode)")
-    parser.parse_args()
+    parser.add_argument("--coverage-report", type=Path, help="Check the CI coverage XML against its advertised floor")
+    parser.add_argument("--write-readme", action="store_true", help="Refresh generated README claims")
+    args = parser.parse_args()
 
     if not EVALUATION_MD.exists():
         print(f"{RED}ERROR: {EVALUATION_MD} not found{RESET}", file=sys.stderr)
@@ -414,7 +543,12 @@ def main() -> None:
     all_claims.extend(verify_cve_recall())
 
     rc = print_report(all_claims)
-    sys.exit(rc)
+    try:
+        readme_rc = audit_readme(args.coverage_report, write=args.write_readme)
+    except (OSError, ValueError, ElementTree.ParseError) as exc:
+        logging.error("README audit failed: %s", exc)
+        sys.exit(2)
+    sys.exit(max(rc, readme_rc))
 
 
 if __name__ == "__main__":
