@@ -1,8 +1,8 @@
 # =============================================================================
 # ACR-QA — Railway PR Preview Deploys
 # =============================================================================
-# Deploys a preview environment for every PR and tears it down on close/merge.
-# Requires: RAILWAY_TOKEN secret set in repo Settings → Secrets.
+# Opt-in Railway previews with teardown on close or merge.
+# Set RAILWAY_PREVIEW_ENABLED=true after configuring the acr-qa project and RAILWAY_TOKEN.
 # Setup guide: docs/setup/RAILWAY_DEPLOY.md
 # =============================================================================
 
@@ -24,16 +24,23 @@ jobs:
   deploy-preview:
     name: Deploy PR Preview
     runs-on: ubuntu-latest
-    if: github.event.action != 'closed'
+    if: vars.RAILWAY_PREVIEW_ENABLED == 'true' && github.event.action != 'closed'
 
     steps:
+      - name: Explain missing preview credentials
+        if: env.RAILWAY_TOKEN == ''
+        run: echo "::notice::Railway preview skipped because RAILWAY_TOKEN is empty."
+
       - name: Checkout code
+        if: env.RAILWAY_TOKEN != ''
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
 
       - name: Install Railway CLI
+        if: env.RAILWAY_TOKEN != ''
         run: npm install -g @railway/cli
 
       - name: Deploy preview environment
+        if: env.RAILWAY_TOKEN != ''
         id: deploy
         run: |
           railway up \
@@ -47,6 +54,7 @@ jobs:
           echo "preview_url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
 
       - name: Comment preview URL on PR
+        if: env.RAILWAY_TOKEN != ''
         uses: actions/github-script@373c709c69115d41ff229c7e5df9f8788daa9553 # v9
         with:
           script: |
@@ -64,13 +72,19 @@ jobs:
   teardown-preview:
     name: Tear Down PR Preview
     runs-on: ubuntu-latest
-    if: github.event.action == 'closed'
+    if: vars.RAILWAY_PREVIEW_ENABLED == 'true' && github.event.action == 'closed'
 
     steps:
+      - name: Explain missing preview credentials
+        if: env.RAILWAY_TOKEN == ''
+        run: echo "::notice::Railway preview skipped because RAILWAY_TOKEN is empty."
+
       - name: Install Railway CLI
+        if: env.RAILWAY_TOKEN != ''
         run: npm install -g @railway/cli
 
       - name: Delete preview environment
+        if: env.RAILWAY_TOKEN != ''
         run: |
           railway environment delete pr-${{ github.event.pull_request.number }} \
             --service acr-qa \

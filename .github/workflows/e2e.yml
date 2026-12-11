@@ -9,7 +9,7 @@ on:
 jobs:
   playwright:
     name: Playwright E2E (≥10 flows)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -22,19 +22,13 @@ jobs:
           cache-dependency-path: dashboard/package-lock.json
 
       - name: Install dashboard dependencies
-        run: npm ci
-        working-directory: dashboard
+        run: make check-dashboard-deps
 
       - name: Install Playwright browsers
-        run: npx playwright install chromium --with-deps
-        working-directory: dashboard
+        run: make check-browser PLAYWRIGHT_INSTALL_ARGS=--with-deps
 
       - name: Run Playwright E2E tests
-        run: npx playwright test --reporter=github
-        working-directory: dashboard
-        env:
-          CI: true
-          PLAYWRIGHT_BASE_URL: http://localhost:5173
+        run: make check-playwright
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         if: failure()

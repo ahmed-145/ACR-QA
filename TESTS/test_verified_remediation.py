@@ -360,6 +360,7 @@ class TestVerifiedRemediationEngineUnit:
 
     def test_pipeline_patched_file_escapes_sandbox(self, tmp_path):
         import pathlib
+        from contextlib import nullcontext
 
         engine = self._engine()
         target_dir = tmp_path / "target"
@@ -367,16 +368,18 @@ class TestVerifiedRemediationEngineUnit:
         app_file = target_dir / "app.py"
         app_file.write_text("x = 1\n")
         finding = _sqli_finding(str(app_file))
+        sandbox = tmp_path / "sandbox"
+        sandbox.mkdir()
+        patched_dir = sandbox.resolve() / "patched"
 
         mock_before = _make_exploit_result("verified-exploitable", verified=True)
         mock_patch = {"original": "x = 1", "fixed": "x = 2"}
 
         original_is_relative_to = pathlib.PurePath.is_relative_to
-        calls = []
 
         def side_effect(self, other):
-            calls.append(other)
-            if len(calls) == 2:
+            # pathlib.relative_to() can also call is_relative_to().
+            if self == patched_dir / app_file.name and other == patched_dir:
                 return False
             return original_is_relative_to(self, other)
 
@@ -384,6 +387,7 @@ class TestVerifiedRemediationEngineUnit:
             patch.object(engine._verifier, "can_verify", return_value=True),
             patch.object(engine._verifier, "verify_finding", return_value=mock_before),
             patch.object(engine, "_generate_patch", return_value=mock_patch),
+            patch("tempfile.TemporaryDirectory", return_value=nullcontext(str(sandbox))),
             patch.object(pathlib.PurePath, "is_relative_to", side_effect),
         ):
             result = engine.run(finding, str(target_dir))

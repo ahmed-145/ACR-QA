@@ -92,7 +92,7 @@ Record this as a separate OBS clip (5–7 seconds). No audio needed.
 
 Beats Semgrep. Beats Snyk. Out-recalls GPT-5.5 at $0.
 
-3,147 tests.  9 months.  1 person.
+Automated tests in CI.  9 months.  1 person.
 ```
 
 ---
