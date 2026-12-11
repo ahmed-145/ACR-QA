@@ -681,7 +681,7 @@ Here are answers to key questions about the Test Pyramid and the test suite coun
 #### Q1: Why does Figure 3.1 mention "3,247 tests" but this pyramid mentions "3,017" or "~3,000" tests? Who is who?
 This is a standard situation in active software development:
 *   **3,017 Tests (Pyramid/Table 5.1):** Represents the frozen benchmark test count recorded in the text at the time of writing Chapter 5.
-*   **3,247 Tests (Figure 3.1 Note / Live Suite):** Represents the live count of the test suite as more edge cases, bug regression tests, and security rules were added to the codebase after the chapters were drafted.
+*   **3,247 Tests (Figure 3.1 Note / Defense Snapshot):** Represents the test count at the time of the defense as more edge cases, bug regression tests, and security rules were added to the codebase after the chapters were drafted.
 *   Both numbers represent the exact same five-tier testing stack, just captured at slightly different points in the project's timeline.
 
 #### Q2: What actually happens at each layer of the pyramid? Can you give examples?

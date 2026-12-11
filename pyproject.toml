@@ -5,15 +5,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "acrqa"
 version = "5.0.0rc2"
-description = "AI-powered code review with RAG-grounded explanations, 10 static analysers, and ECDSA-signed provenance"
+description = "Deterministic static security analysis with ECDSA-signed scan attestations"
 readme = "README.md"
-license = { text = "PolyForm-Noncommercial-1.0.0" }
+license = { text = "AGPL-3.0-or-later" }
 authors = [{ name = "Ahmed Mahmoud Abbas", email = "ahmedabbass871@gmail.com" }]
 keywords = ["code-review", "static-analysis", "security", "SAST", "AI", "RAG"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: Other/Proprietary License",
+    "License :: OSI Approved :: GNU Affero General Public License v3 or later (AGPLv3+)",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -21,7 +21,7 @@ classifiers = [
     "Topic :: Software Development :: Quality Assurance",
     "Topic :: Software Development :: Testing",
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.30.6",
@@ -43,7 +43,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ai = ["sentence-transformers>=2.7.0", "torch>=2.2.0"]
-dev = ["pytest>=8.2.0", "ruff>=0.6.0", "mypy>=1.10.0"]
+dev = ["pytest>=8.2.0", "ruff>=0.6.0", "mypy>=1.10.0", "defusedxml>=0.7.1"]
 
 [project.scripts]
 acrqa = "CORE.main:main"
@@ -162,6 +162,7 @@ markers = [
 source = ["."]
 omit = [
     "TESTS/**",
+    "samples/local-scan/**",
     "scripts/**",
     "alembic/**",
     "dashboard/**",

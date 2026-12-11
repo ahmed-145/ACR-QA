@@ -1,6 +1,8 @@
 # ACR-QA Documentation Index
 
-> **As of 2026-06-24 (post-defense):** Tests **3,147** · **88% CORE coverage** · 52 endpoints.
+For current Python test collection and the CI coverage floor, see [Key Numbers](../README.md#key-numbers-v500rc2).
+
+> **June 2026 evaluation snapshot**
 > **Headline result — #1 on recall on RealVuln 2026:** the deterministic engine reaches **58.8% recall**
 > (official), edging out GPT-5.5 (58.2%) at $0, beating Opus 4.8 / Gemini / Semgrep / Snyk; held-out
 > 53.0%; deterministic **80.6%-precision Confirmed tier**; ECDSA-P256 + real **post-quantum Dilithium3**
