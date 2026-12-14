@@ -15,7 +15,7 @@
     "generate-api": "openapi-typescript http://localhost:8000/openapi.json -o src/lib/api-schema.d.ts"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.100.10",
+    "@tanstack/react-query": "^5.108.7",
     "i18next": "^26.2.0",
     "lucide-react": "^1.18.0",
     "react": "^18.3.1",
