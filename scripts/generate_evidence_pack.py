@@ -274,7 +274,7 @@ def render_html(evidence: dict) -> str:
   </div>
 
   <footer>
-    ACR-QA v{evidence['acrqa_version']} · MIT License ·
+    ACR-QA v{evidence['acrqa_version']} · AGPL-3.0-or-later License ·
     <a href="https://github.com/ahmed-145/ACR-QA" style="color:#64748b">github.com/ahmed-145/ACR-QA</a> ·
     Pack generated {evidence['generated_at'][:19]} UTC
   </footer>
