@@ -2,7 +2,7 @@
   "published_results_source": "REALVULN_PURE_STATIC_2026_06_22.md, Headline 1 and Headline 2",
   "published_results": [
     {
-      "label": "Full set, published single run",
+      "label": "Full set (in-sample), published single run",
       "repositories": 22,
       "recall": 0.588
     },

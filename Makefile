@@ -46,7 +46,7 @@ help:
 	@echo "Evaluation Integrity (Tier 0):"
 	@echo "  make eval-audit     - Verify evaluation and README numbers"
 	@echo "  make eval-tables    - Regenerate README RealVuln tables"
-	@echo "  make demo-local     - Scan the sample using the published container"
+	@echo "  make demo-local     - Build the local scanner and scan the sample"
 	@echo "  make eval-reproduce - Full one-command eval re-run (clone repos + audit + tests)"
 	@echo ""
 	@echo "Utilities:"
@@ -370,7 +370,14 @@ sync-osv:
 # ============================================
 
 PYTHON ?= python3
-DEMO_IMAGE ?= ghcr.io/ahmed-145/acrqa:latest
+COMPOSE ?= docker compose
+ifeq ($(origin DEMO_IMAGE),undefined)
+DEMO_IMAGE := acrqa-local:dev
+.PHONY: demo-build
+demo-build:
+	$(COMPOSE) build app
+demo-local: demo-build
+endif
 
 eval-audit:
 	$(PYTHON) scripts/audit_eval_numbers.py $(EVAL_AUDIT_ARGS)

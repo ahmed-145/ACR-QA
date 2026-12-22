@@ -527,6 +527,8 @@ Start with: "This code violates {canonical_id}..." and end with a ```python code
 
     def generate_explanation_batch(self, findings_with_snippets: list) -> list:
         """Generate explanations for a batch of findings using async Groq API."""
+        if not findings_with_snippets:
+            return []
         api_key = self.key_pool.next_key()
         return asyncio.run(self._explain_batch_async(findings_with_snippets, api_key))
 

@@ -468,13 +468,19 @@ def audit_readme(coverage_report: Path | None, *, write: bool) -> int:
     release_fingerprint = hashlib.sha256(public_der).hexdigest()
     replacements = {
         r"^Release signing key fingerprint .*$": f"Release signing key fingerprint `{release_fingerprint}` (SHA-256).",
-        r"^\[!\[Confirmed Precision\].*$": (
-            f"[![Confirmed Precision](https://img.shields.io/badge/Confirmed%20Precision-{precision:.1%}"
-            "25-22c55e)](./docs/evaluation/CONFIRMED_TIER.md)"
+        r"^\[!\[Confirmed precision .*?$": (
+            "[![Confirmed precision on the 30-repo rule-selection corpus](https://img.shields.io/badge/"
+            f"Confirmed%20precision%20(30%20repos%2C%20in--sample)-{precision:.1%}25-22c55e)]"
+            "(./docs/evaluation/CONFIRMED_TIER.md)"
         ),
         r"^\*\*Confirmed Tier snapshot\.\*\*.*$": (
-            f"**Confirmed Tier snapshot.** **{precision:.1%} precision** (95% CI [{ci_low:.1%}, {ci_high:.1%}]) "
-            f"and **{detected}/{detectable}** on the statically detectable CVE corpus."
+            f"**Confirmed Tier snapshot.** The Confirmed rules achieved **{precision:.1%} precision** "
+            f"on a separate 30-repository corpus (95% CI [{ci_low:.1%}, {ci_high:.1%}]). "
+            "The rules were selected on that same corpus."
+        ),
+        r"^On the CVE battery,.*$": (
+            f"On the CVE battery, ACR-QA detected **{detected}/{detectable}** in the pre-registered "
+            f"statically detectable subset and **{detected}/20 overall** ({detected / 20:.0%})."
         ),
         r"^\[!\[Tests\].*$": (
             f"[![Tests](https://img.shields.io/badge/Tests-{count}-22c55e?" "logo=pytest&logoColor=white)](./TESTS/)"

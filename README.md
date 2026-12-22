@@ -5,18 +5,20 @@
 
 <!-- BEGIN REALVULN HEADLINE -->
 *Deterministic security analysis at $0 in model fees, with identical static findings on repeated runs and 53.0% RealVuln recall on 16 held-out repositories.*
+
+ACR-QA self-evaluated on the public RealVuln benchmark. The result is unofficial.
 <!-- END REALVULN HEADLINE -->
 
 [![CI Tests](https://github.com/ahmed-145/ACR-QA/actions/workflows/tests.yml/badge.svg)](https://github.com/ahmed-145/ACR-QA/actions/workflows/tests.yml)
 [![RealVuln](https://img.shields.io/badge/RealVuln-deterministic%20scans-22c55e)](./docs/evaluation/REALVULN_PURE_STATIC_2026_06_22.md)
 [![Deterministic](https://img.shields.io/badge/Deterministic-100%25%20reproducible-blue)](./TESTS/test_static_scanner_determinism.py)
-[![Confirmed Precision](https://img.shields.io/badge/Confirmed%20Precision-96.4%25-22c55e)](./docs/evaluation/CONFIRMED_TIER.md)
+[![Confirmed precision on the 30-repo rule-selection corpus](https://img.shields.io/badge/Confirmed%20precision%20(30%20repos%2C%20in--sample)-96.4%25-22c55e)](./docs/evaluation/CONFIRMED_TIER.md)
 [![SLSA](https://img.shields.io/badge/SLSA-Level%203-blueviolet)](https://slsa.dev/)
 [![Signed](https://img.shields.io/badge/Cosign-signed-green?logo=sigstore&logoColor=white)](./.github/workflows/sign-images.yml)
 [![Self-Scan](https://img.shields.io/badge/Self--Scan-0%20critical-22c55e)](./.github/workflows/self-scan.yml)
 [![Tests](https://img.shields.io/badge/Tests-3149-22c55e?logo=pytest&logoColor=white)](./TESTS/)
 [![Coverage](https://img.shields.io/badge/CI%20coverage%20floor-80%25-22c55e)](./.github/workflows/tests.yml)
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11+-3776ab?logo=python&logoColor=white)](https://www.python.org/)
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/ahmed-145/ACR-QA?quickstart=1)
@@ -143,16 +145,18 @@ attestation layer their output is missing. Full pricing/positioning: [`docs/busi
 
 ### RealVuln 2026
 
-ACR-QA self-evaluated on the public RealVuln benchmark. These results are independent of the
-benchmark’s published leaderboard. ACR-QA produces the same static findings across repeated runs,
-with recall in the range of frontier
-agent benchmark results and $0 in model fees. The historical held-out set consisted of repositories
-excluded from detector tuning.
+On 16 repositories held out from detector tuning, ACR-QA reached **53.0% recall**,
+about 2.8× Semgrep’s recall (18.3%). Snyk reached 16.4%. Repeated static scans
+produced bit-identical findings at $0 in model fees.
+
+On the full 22 apps used in detector development, ACR-QA’s 58.8% recall was
+effectively tied with GPT-5.5’s 58.2%. GPT-5.5 had higher precision on this
+in-sample comparison (82.5% versus 46.3%). See the [RealVuln evaluation](docs/evaluation/REALVULN_PURE_STATIC_2026_06_22.md).
 
 <!-- BEGIN REALVULN TABLES -->
 | ACR-QA evaluation snapshot | Repositories | Recall |
 |---|---:|---:|
-| Full set, published single run | 22 | 58.8% |
+| Full set (in-sample), published single run | 22 | 58.8% |
 | Held-out set, published single run | 16 | 53.0% |
 
 Each agent row uses its own shared set of repositories with three stored agent runs
@@ -179,7 +183,9 @@ The published corpus results and stored-run comparisons use different snapshots.
 
 ### Confirmed Tier — the precision operating point (adversarial corpus)
 
-**Confirmed Tier snapshot.** **96.4% precision** (95% CI [90.9%, 100.0%]) and **8/8** on the statically detectable CVE corpus.
+**Confirmed Tier snapshot.** The Confirmed rules achieved **96.4% precision** on a separate 30-repository corpus (95% CI [90.9%, 100.0%]). The rules were selected on that same corpus.
+
+On the CVE battery, ACR-QA detected **8/8** in the pre-registered statically detectable subset and **8/20 overall** (40%).
 
 See the [Confirmed Tier evaluation](docs/evaluation/CONFIRMED_TIER.md) and
 [security-tier comparison with Bandit and Semgrep](docs/evaluation/HEAD_TO_HEAD_BENCHMARK.md).
@@ -415,7 +421,7 @@ Distribution: GHCR image (Cosign-signed, SLSA L3) · GitHub Codespaces · Cloudf
 
 ## License
 
-**GNU AGPL-3.0** — see [LICENSE](LICENSE). Copyright (c) 2025-2026 Ahmed Mahmoud Abbas.
+**AGPL-3.0-or-later** — see [LICENSE](LICENSE). Copyright (c) 2025-2026 Ahmed Mahmoud Abbas.
 
 Free and open source: use, study, modify, and share it. The AGPL's condition is **reciprocity** — if
 you distribute it or run a modified version as a network service, you must make your **full source
