@@ -59,7 +59,7 @@ def main():
     # Post to GitHub
     token = os.getenv("GITHUB_TOKEN")
     if not token:
-        logger.error("⚠️  No GITHUB_TOKEN — printing gate result only")
+        logger.error("⚠️  No GITHUB_TOKEN — printing gate result only")  # noqa: CWE532 - No token value in message.
         logger.info(comment_body)
         sys.exit(0)
 
