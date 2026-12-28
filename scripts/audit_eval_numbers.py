@@ -432,6 +432,7 @@ def audit_readme(coverage_report: Path | None, *, write: bool) -> int:
             print(f"Coverage: expected at least {floor}%, found {measured:.2f}% in {coverage_report}")
             return 1
 
+    # Fixed local pytest run with no user input.
     collection = subprocess.run(
         [
             sys.executable,
@@ -443,6 +444,7 @@ def audit_readme(coverage_report: Path | None, *, write: bool) -> int:
             "--override-ini=addopts=",
             "--ignore=TESTS/e2e",
         ],
+        shell=False,
         cwd=ROOT,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

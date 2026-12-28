@@ -178,7 +178,8 @@ class ExplanationEngine:
         category = finding.get("category", "unknown")
         normalized = self._normalize_snippet(code_snippet)
         key_data = f"{canonical_id}:{category}:{normalized[:150]}"
-        hash_key = hashlib.md5(key_data.encode()).hexdigest()
+        # This cache key is not a security boundary. Keep the 32-character digest length.
+        hash_key = hashlib.sha256(key_data.encode()).hexdigest()[:32]
         return f"explanation:{hash_key}"
 
     def _build_evidence_grounded_prompt(self, finding, code_snippet):
@@ -325,6 +326,7 @@ Start with: "This code violates {canonical_id}..." and end with a ```python code
             return result
 
         except Exception as e:
+            logger.error("Explanation generation failed: %s", e)
             latency_ms = int((time.time() - start_time) * 1000)
 
             # Fallback to template-based explanation
@@ -340,7 +342,7 @@ Start with: "This code violates {canonical_id}..." and end with a ```python code
                 "latency_ms": latency_ms,
                 "cost_usd": 0,
                 "status": "fallback",
-                "error": str(e),
+                "error": "Explanation generation failed.",
                 "cites_rule": False,
                 "confidence": 0.5,
                 "consistency_score": None,
@@ -363,8 +365,8 @@ Start with: "This code violates {canonical_id}..." and end with a ```python code
                     cached_data["cache_hit"] = True
                     cached_data["latency_ms"] = int((time.time() - start_time) * 1000)
                     return cached_data
-            except Exception:
-                pass
+            except Exception as e:
+                logger.error(f"Cache read error: {e}")
 
         self.cache_misses += 1
         prompt_filled = self._build_evidence_grounded_prompt(finding, code_snippet)
@@ -493,12 +495,13 @@ Start with: "This code violates {canonical_id}..." and end with a ```python code
             if self.redis:
                 try:
                     self.redis.setex(cache_key, self.cache_ttl, json.dumps(result))
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.error(f"Cache write error: {e}")
 
             return result
 
         except Exception as e:
+            logger.error("Async explanation generation failed: %s", e)
             latency_ms = int((time.time() - start_time) * 1000)
             fallback_text = self.get_fallback_explanation(finding)
             return {
@@ -511,7 +514,7 @@ Start with: "This code violates {canonical_id}..." and end with a ```python code
                 "latency_ms": latency_ms,
                 "cost_usd": 0,
                 "status": "fallback",
-                "error": str(e),
+                "error": "Async explanation generation failed.",
                 "cites_rule": False,
                 "confidence": 0.5,
                 "consistency_score": None,
@@ -662,7 +665,8 @@ Clarity: X"""
             }
 
         except Exception as e:
-            return {"scores": {}, "overall": None, "status": "error", "error": str(e)}
+            logger.error("Explanation scoring failed: %s", e)
+            return {"scores": {}, "overall": None, "status": "error", "error": "Explanation scoring failed."}
 
     def _calculate_cost(self, tokens):
         """
@@ -745,6 +749,7 @@ Answer EXACTLY in this JSON format (no markdown, no extra text):
                 "status": "success",
             }
         except Exception as exc:
+            logger.error("Counterfactual generation failed: %s", exc)
             # Fallback: use rule catalog remediation
             fallback = rule_def.get("remediation", "") if rule_def else ""
             return {
@@ -753,7 +758,7 @@ Answer EXACTLY in this JSON format (no markdown, no extra text):
                 "confidence": "low",
                 "reasoning": "Generated from rule catalog (LLM unavailable).",
                 "status": "error",
-                "error": str(exc),
+                "error": "Counterfactual generation failed.",
             }
 
     def get_fallback_explanation(self, finding):
