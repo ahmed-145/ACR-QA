@@ -2,6 +2,23 @@
 
 All notable changes to ACR-QA are documented here.
 
+## [Unreleased] — 2026-12-28 · Quality gate baseline cleared (#71)
+
+### Fixed — the repository's own scan passes its gate
+
+- **Baseline findings cleared.** `CORE/engines/explainer.py` no longer hands exception detail back to
+  callers: `generate_explanation`, `_explain_one_async`, `self_evaluate_explanation` and
+  `generate_counterfactual` return a generic message and log the real error server-side, and the
+  cache read/write failures that were swallowed silently are now logged. The explanation cache key is
+  a 32-character SHA-256 digest instead of MD5, so entries written under the old key are missed and
+  rebuilt on first use (it is a cache key, not a security boundary).
+- **Scripts hardened.** `scripts/audit_eval_numbers.py` pins the pytest collection arguments and
+  passes `shell=False`; `scripts/post_gate_comment.py` carries a narrow `noqa` for the `GITHUB_TOKEN`
+  false positive (the log line carries no token value).
+- **Result, local gate before → after:** high 0 → 0, medium 14 → 9, total 31 → 24, security 10 → 3
+  (limit 3). No threshold, workflow or gate logic changed. PR CI: 7 checks successful, 3 skipped,
+  required `Analyze Pull Request` green.
+
 ## [Unreleased] — 2026-07-02 · License change: MIT → GNU AGPL-3.0 (dual-licensed)
 
 - **Relicensed from MIT to GNU AGPL-3.0.** ACR-QA stays true **open source** (OSI-approved), but with
@@ -3413,3 +3430,4 @@ python -m CORE --target-dir /path/to/next-app --json > findings.json
 - PostgreSQL provenance database
 - Flask dashboard
 - Basic analysis pipeline
+
