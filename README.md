@@ -320,6 +320,12 @@ and inline `# acr-qa:ignore` suppression.
 quality_gate: { mode: block, max_high: 0, max_medium: 5, max_security: 0 }
 ```
 
+The repository's own scan sits inside those limits. The local gate run on the #71 branch reported
+0 high, 9 medium and 3 security findings against a limit of 3, down from 14 medium and 10 security.
+Two behaviour notes from that pass: explainer failures now return a generic message to callers and
+log the detail server-side, and explanation cache keys are a 32-character SHA-256 digest instead of
+MD5, so entries written under the old key are rebuilt once on first use.
+
 **Dashboard** (`http://localhost:8000/docs` + static UI at `/ui/`): severity counters, finding cards
 with AI explanations + confidence badges, trend charts, 👍/👎 false-positive feedback feeding triage
 memory, and SARIF / provenance / Markdown export.
@@ -431,3 +437,4 @@ obligation. Contact ahmedabbass871@gmail.com. Provided as-is, without warranty.
 Built with ❤️ at King Salman International University · [⭐ Star this repo](https://github.com/ahmed-145/acr-qa)
 
 </div>
+
