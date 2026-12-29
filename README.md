@@ -46,6 +46,24 @@ The demo runs a static scan without PostgreSQL, Redis, Celery, or live exploit v
 It checks the parameterized control and verifies the findings attestation using a key generated
 for that run. Docker downloads the image on first use, then runs the scan with networking disabled.
 
+## What runs on a pull request
+
+| Check | Workflow |
+| --- | --- |
+| Analyze Pull Request | [acr-qa.yml](.github/workflows/acr-qa.yml) |
+| Run Test Suite | [tests.yml](.github/workflows/tests.yml) |
+| Lint & Format Check | [tests.yml](.github/workflows/tests.yml) |
+| Playwright E2E (≥10 flows) | [e2e.yml](.github/workflows/e2e.yml) |
+| verification | [verify-attestation.yml](.github/workflows/verify-attestation.yml) |
+
+## Where to start reading
+
+- [Quick start](#quick-start)
+- [Engine map](docs/architecture/ENGINE_MAP.md)
+- [Threat model](docs/THREAT_MODEL.md)
+- [Evaluation docs](docs/evaluation/README.md)
+- [Test suite](TESTS/)
+
 ## The Problem
 
 Traditional SAST tools produce **30–70% false positives**. Developers stop reading them; real
@@ -437,4 +455,3 @@ obligation. Contact ahmedabbass871@gmail.com. Provided as-is, without warranty.
 Built with ❤️ at King Salman International University · [⭐ Star this repo](https://github.com/ahmed-145/acr-qa)
 
 </div>
-
