@@ -11,7 +11,25 @@ permissions:
   pull-requests: read
 
 jobs:
+  credentials:
+    name: Check SonarCloud credentials
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      available: ${{ steps.check.outputs.available }}
+    steps:
+      - id: check
+        env:
+          AVAILABLE: ${{ secrets.SONAR_TOKEN != '' }}
+        run: |
+          echo "available=$AVAILABLE" >> "$GITHUB_OUTPUT"
+          if [ "$AVAILABLE" != "true" ]; then
+            echo "::notice::Skipping SonarCloud because SONAR_TOKEN is unavailable."
+          fi
+
   sonarcloud:
+    needs: credentials
+    if: needs.credentials.outputs.available == 'true'
     name: SonarCloud
     runs-on: ubuntu-latest
 
