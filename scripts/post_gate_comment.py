@@ -40,7 +40,7 @@ def main():
 
     # Load findings from DB
     db = Database()
-    findings = db.get_findings_for_run(run_id)
+    findings = db.get_findings(run_id=run_id, limit=None) if run_id else []
 
     # Re-evaluate gate using current .acrqa.yml config
     import yaml

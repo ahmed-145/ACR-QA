@@ -74,6 +74,7 @@ def update_readme(readme: str) -> str:
         "*Deterministic security analysis at $0 in model fees, with identical static findings "
         f"on repeated runs and {held_out['recall']:.1%} RealVuln recall on "
         f"{held_out['repositories']} held-out repositories.*"
+        "\n\nACR-QA self-evaluated on the public RealVuln benchmark. The result is unofficial."
     )
     before, matches = re.subn(
         r"(?m)(^<!-- BEGIN REALVULN HEADLINE -->\n).*?(^<!-- END REALVULN HEADLINE -->$)",

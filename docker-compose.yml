@@ -41,6 +41,7 @@ services:
 
   # ─── ACR-QA Flask Application (legacy — port 5000) ───────────────────────
   app:
+    image: acrqa-local:dev
     build:
       context: .
       dockerfile: Dockerfile

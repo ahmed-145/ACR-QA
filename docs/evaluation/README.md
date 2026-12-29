@@ -4,8 +4,9 @@ Provenance for every headline number in the thesis (Chapter 5). The thesis repro
 figures directly; these files are the underlying derivation, methodology, and raw evidence.
 **Nothing here is deleted** — dated raw-run snapshots live in [`snapshots/`](snapshots/).
 
-> **⭐ Current headline (2026-06-24):** **RealVuln 58.8% recall — #1 among all external scanners**,
-> edging out GPT-5.5 (58.2%) at $0; held-out 53.0%; deterministic 80.6%-precision Confirmed tier.
+> **RealVuln self-evaluation (2026-06-24).** ACR-QA measured **58.8% recall** on the full
+> 22-repository set. This result is in-sample because the set was used during detector development.
+> On the 16 repositories held out from detector tuning, ACR-QA measured **53.0% recall**.
 > Live source of truth → [`REALVULN_PURE_STATIC_2026_06_22.md`](REALVULN_PURE_STATIC_2026_06_22.md)
 > and the method/roadmap → [`KOLEGA_PARITY_PLAN.md`](KOLEGA_PARITY_PLAN.md).
 >

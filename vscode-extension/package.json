@@ -4,7 +4,7 @@
   "description": "Run ACR-QA security scans, view findings, and get AI-generated fix suggestions directly in VS Code.",
   "version": "0.1.0",
   "publisher": "ahmed-145",
-  "license": "MIT",
+  "license": "AGPL-3.0-or-later",
   "icon": "images/icon.png",
   "repository": {
     "type": "git",

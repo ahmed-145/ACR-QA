@@ -5,7 +5,7 @@ LABEL org.opencontainers.image.description="AI-powered code review for GitHub Ac
 LABEL org.opencontainers.image.version="4.6.0"
 LABEL org.opencontainers.image.authors="Ahmed Mahmoud Abbas <ahmedabbass871@gmail.com>"
 LABEL org.opencontainers.image.source="https://github.com/ahmed-145/acr-qa"
-LABEL org.opencontainers.image.licenses="MIT"
+LABEL org.opencontainers.image.licenses="AGPL-3.0-or-later"
 
 # Install system dependencies for static analysis tools
 RUN apt-get update && apt-get install -y --no-install-recommends \
